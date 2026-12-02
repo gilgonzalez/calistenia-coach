@@ -422,6 +422,8 @@ export function computeStats(state) {
     attemptsHit: ws.reduce((a, w) => a + (w.attemptsHit || 0), 0),
     mobility: state.workouts.filter(w => w.kind === 'mobility').length,
     bodyLogs: state.body.length,
+    analyses: (state.analyses || []).length,
+    analysisTop: (state.analyses || []).some(a => a.score >= 90 && a.reps >= 5),
     bar: !!state.profile?.equip?.bar,
     dipsEq: !!state.profile?.equip?.dips,
   };

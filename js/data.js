@@ -396,35 +396,36 @@ export const FINISHERS = {
   ],
 };
 
+// Rutinas guiadas: secs = temporizador, reps = repeticiones, sets = rondas, side = por lado
 export const WARMUP = {
   general: [
-    { name: 'Saltos de tijera o marcha rápida', dur: '60 s' },
-    { name: 'Círculos de brazos adelante y atrás', dur: '30 s' },
-    { name: 'Cat-cow', dur: '8 reps' },
-    { name: 'Sentadillas lentas', dur: '10 reps' },
+    { name: 'Marcha rápida o saltos de tijera', secs: 60, yt: 'jumping jacks', desc: 'Marcha en el sitio subiendo rodillas, o saltos abriendo y cerrando brazos y piernas. Objetivo: subir pulsaciones y temperatura.' },
+    { name: 'Círculos de brazos', secs: 30, desc: 'Brazos estirados en cruz. Círculos pequeños que se van haciendo grandes: 15 s hacia delante y 15 s hacia atrás.' },
+    { name: 'Gato-camello (cat-cow)', reps: 8, yt: 'cat cow stretch', desc: 'A cuatro patas, manos bajo los hombros y rodillas bajo la cadera. Al coger aire hunde la espalda y mira al frente; al soltarlo redondea la espalda empujando el suelo y mete la barbilla. Lento, siguiendo la respiración.' },
+    { name: 'Sentadillas lentas', reps: 10, desc: 'Sentadillas a peso corporal bajando en 3 segundos. Lubrican rodillas y caderas.' },
   ],
-  wrist: { name: 'Movilidad de muñecas (rotaciones + apoyos dorso/palma)', dur: '60 s' },
-  scap: { name: 'Flexiones escapulares', dur: '10 reps' },
-  hips: { name: 'Círculos de cadera + zancada con rotación', dur: '6/lado' },
-  shoulder: { name: 'Dislocaciones con toalla', dur: '10 reps' },
+  wrist: { name: 'Movilidad de muñecas', secs: 60, yt: 'wrist warm up calisthenics', desc: 'De rodillas, apoya las palmas con los dedos hacia delante y balancea el peso adelante y atrás. Luego dedos hacia los lados, después hacia ti. Termina apoyando el dorso de la mano. Suave, sin dolor.' },
+  scap: { name: 'Flexiones escapulares', reps: 10, yt: 'scapular push ups', desc: 'En posición de flexión con los brazos estirados, deja que el pecho baje juntando los omóplatos sin doblar los codos, y después empuja el suelo separándolos al máximo.' },
+  hips: { name: 'Círculos de cadera + zancada con giro', reps: 6, side: true, yt: 'lunge with rotation', desc: 'Manos en la cintura, 5 círculos amplios de cadera a cada lado. Luego zancada adelante y gira el tronco hacia la pierna de delante.' },
+  shoulder: { name: 'Dislocaciones con toalla', reps: 10, yt: 'shoulder dislocates towel', desc: 'Agarra una toalla o palo con las manos muy abiertas. Con los brazos estirados, pásalo por encima de la cabeza hasta detrás de la espalda y vuelve. Cuanto más juntes las manos, más difícil.' },
 };
 
 export const COOLDOWN = [
-  { name: 'Estiramiento de pectoral en marco de puerta', dur: '30 s/lado' },
-  { name: 'Colgado pasivo o estiramiento de dorsal', dur: '30 s' },
-  { name: 'Estiramiento de cuádriceps de pie', dur: '30 s/lado' },
-  { name: 'Postura del niño respirando profundo', dur: '60 s' },
+  { name: 'Estiramiento de pectoral en puerta', secs: 30, side: true, yt: 'doorway chest stretch', desc: 'Apoya el antebrazo en el marco de una puerta con el codo a la altura del hombro y da un paso adelante hasta notar que se estira el pecho.' },
+  { name: 'Estiramiento de dorsal', secs: 30, side: true, yt: 'lat stretch door frame', desc: 'Agárrate a un marco o barra a la altura del pecho y lleva la cadera hacia atrás y hacia un lado, notando cómo se estira el costado.' },
+  { name: 'Estiramiento de cuádriceps de pie', secs: 30, side: true, desc: 'De pie (apóyate en la pared si hace falta), agarra el empeine y lleva el talón al glúteo. Rodillas juntas y cadera ligeramente adelante.' },
+  { name: 'Postura del niño', secs: 60, yt: 'child pose', desc: 'De rodillas, siéntate sobre los talones y estira los brazos al frente con la frente en el suelo. Respira profundo notando cómo se hincha la espalda.' },
 ];
 
 export const MOBILITY = [
-  { name: 'Movilidad de muñecas', dur: '60 s', desc: 'Rotaciones y apoyos sobre palmas y dorso.' },
-  { name: 'Dislocaciones con toalla', dur: '2×12', desc: 'Brazos estirados, toalla ancha.' },
-  { name: 'Cat-cow', dur: '2×10', desc: 'Lento, siguiendo la respiración.' },
-  { name: 'Sentadilla profunda sostenida', dur: '2×45 s', desc: 'Talones abajo, pecho arriba.' },
-  { name: 'Estiramiento de flexor de cadera', dur: '30 s/lado', desc: 'Rodilla trasera al suelo.' },
-  { name: 'Pancake / pinza sentado', dur: '60 s', desc: 'Espalda recta, inclínate desde la cadera.' },
-  { name: 'Puente (o medio puente)', dur: '3×10 s', desc: 'Abre hombros y pecho.' },
-  { name: 'Colgado pasivo', dur: '2×30 s', desc: 'Si tienes barra. Descomprime la columna.' },
+  { ...WARMUP.wrist },
+  { ...WARMUP.shoulder, reps: 12, sets: 2 },
+  { name: 'Gato-camello (cat-cow)', reps: 10, sets: 2, yt: 'cat cow stretch', desc: WARMUP.general[2].desc },
+  { name: 'Sentadilla profunda sostenida', secs: 45, sets: 2, yt: 'deep squat hold', desc: 'Baja a sentadilla completa y quédate abajo con los talones en el suelo y el pecho arriba. Agárrate a algo si te caes hacia atrás. Respira.' },
+  { name: 'Estiramiento de flexor de cadera', secs: 30, side: true, yt: 'hip flexor stretch kneeling', desc: 'Rodilla de atrás en el suelo (con algo blando), pie delantero adelantado. Aprieta el glúteo de atrás y lleva la cadera adelante.' },
+  { name: 'Pinza sentado (pike)', secs: 60, yt: 'seated pike stretch', desc: 'Sentado con las piernas estiradas y juntas, espalda recta. Inclínate desde la cadera hacia los pies sin redondear la espalda.' },
+  { name: 'Puente (o puente de glúteo)', secs: 10, sets: 3, yt: 'bridge stretch beginner', desc: 'Tumbado boca arriba, pies cerca del glúteo y manos junto a las orejas: empuja para arquear el cuerpo. Si aún no puedes, sube solo la cadera con los brazos estirados por encima de la cabeza.' },
+  { name: 'Colgado pasivo', secs: 30, sets: 2, yt: 'passive dead hang', desc: 'Cuélgate de la barra dejando los hombros relajados. Descomprime la columna. Sin barra, sáltatelo.' },
 ];
 
 export const MODES = {
@@ -490,8 +491,29 @@ export const ACHIEVEMENTS = [
   { id: 'grit', icon: '🪨', tier: 'silver', name: 'Disciplina > motivación', desc: 'Entrena 3 veces con energía muy baja.', check: s => s.grit >= 3 },
   { id: 'attack', icon: '⚔️', tier: 'bronze', name: 'Al asalto', desc: 'Completa entero un intento de checkpoint.', check: s => s.attemptsHit >= 1 },
   { id: 'mob5', icon: '🧘', tier: 'bronze', name: 'Cuerpo de goma', desc: '5 sesiones de movilidad en días de descanso.', check: s => s.mobility >= 5 },
+  { id: 'vid1', icon: '📹', tier: 'bronze', name: 'Bajo la lupa', desc: 'Analiza tu técnica en vídeo por primera vez.', check: s => s.analyses >= 1 },
+  { id: 'vid10', icon: '🎬', tier: 'silver', name: 'Director de tu técnica', desc: '10 análisis de vídeo.', check: s => s.analyses >= 10 },
+  { id: 'vid90', icon: '🎯', tier: 'gold', name: 'Técnica de manual', desc: 'Saca 90+ en un análisis de 5 o más repeticiones.', check: s => s.analysisTop },
   { id: 'body5', icon: '⚖️', tier: 'bronze', name: 'Báscula amiga', desc: 'Registra tu peso 5 veces.', check: s => s.bodyLogs >= 5 },
 ];
+
+// Búsquedas de vídeo de ejemplo para nombres poco claros
+export const YT = {
+  push0: 'wall push up', push1: 'incline push up', push2: 'knee push up', push3: 'push up perfect form', push4: 'diamond push up',
+  push5: 'decline push up', push6: 'archer push up', push7: 'pseudo planche push up', push8: 'assisted one arm push up',
+  pull0: 'active dead hang', pull0b: 'door towel row', pull1: 'scapular pull up', pull1b: 'table row bodyweight', pull2: 'australian pull up',
+  pull3: 'negative pull up', pull3b: 'feet elevated inverted row', pull4: 'chin up form', pull5: 'pull up form', pull6: 'explosive chest to bar pull up',
+  pull7: 'archer pull up', pull8: 'muscle up tutorial', legs0: 'box squat bodyweight', legs1: 'bodyweight squat form', legs2: 'alternating lunges',
+  legs3: 'bulgarian split squat bodyweight', legs4: 'jump squat', legs5: 'assisted pistol squat', legs6: 'assisted shrimp squat', legs7: 'pistol squat tutorial',
+  core0: 'forearm plank form', core1: 'dead bug exercise', core2: 'tuck hollow body hold', core3: 'hollow body hold', core4: 'hanging knee raise',
+  core4b: 'reverse crunch', core5: 'tuck l-sit parallettes', core5b: 'tuck l-sit floor', core6: 'hanging leg raise', core6b: 'lying leg raise',
+  core7: 'l-sit tutorial', core8: 'toes to bar strict', dips0: 'bench dips bent knees', dips1: 'bench dips', dips2: 'parallel bar support hold',
+  dips3: 'negative dips', dips4: 'parallel bar dips form', dips6: 'straight bar dips', hs0: 'pike push up', hs1: 'wall plank handstand',
+  hs2: 'chest to wall handstand', hs3: 'elevated pike push up', hs4: 'chest to wall handstand hold', hs5: 'negative handstand push up',
+  hs6: 'freestanding handstand kick up', hs7: 'wall handstand push up',
+  pw_hs: 'dolphin pose hold', ps_dips: 'ytw exercise prone', rec_u1: 'shoulder dislocates towel', rec_u3: 'thoracic rotation quadruped',
+  fin_mc: 'mountain climbers', fin_plank: 'rkc plank', fin_wall: 'wall sit', ex_core: 'side plank', ex_lower: 'single leg glute bridge',
+};
 
 export const TIER_LABEL = { bronze: 'Bronce', silver: 'Plata', gold: 'Oro' };
 

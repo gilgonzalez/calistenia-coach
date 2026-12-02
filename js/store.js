@@ -11,6 +11,7 @@ export const defaultState = () => ({
   workouts: [],
   tests: [],
   body: [],
+  analyses: [],
   xp: 0,
   achievements: {},
   active: null,

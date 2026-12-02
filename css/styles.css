@@ -251,3 +251,57 @@ details ul.bad li::marker { content: '✗  '; color: var(--bad); }
   .stats b { font-size: 18px; }
   .big-count { font-size: 76px; }
 }
+
+/* ---- Explicaciones ---- */
+.yt { display: inline-block; color: var(--accent2); font-size: 14px; font-weight: 600; padding: 6px 0; }
+.row.center .yt + .yt { margin-left: 14px; }
+details.how { margin-top: 6px; font-size: 14px; }
+details.how summary { font-weight: 500; color: var(--accent2); font-size: 13.5px; }
+details.how p { color: var(--muted); margin: 6px 0 2px; }
+.ex-desc { color: var(--muted); font-size: 14.5px; margin: 10px auto 2px; max-width: 460px; }
+.last-an { background: #2a1a12; border: 1px solid #5a3214; border-radius: 12px; padding: 10px 12px; font-size: 14px; text-align: left; margin-top: 10px; }
+
+/* ---- Temporizadores ---- */
+.ring {
+  --p: 0; width: 220px; height: 220px; margin: 14px auto 6px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(var(--accent) calc(var(--p) * 360deg), var(--bg2) 0);
+}
+.ring .big-count { width: 188px; height: 188px; border-radius: 50%; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 0; font-size: 72px; }
+.ring .big-count small { font-size: 16px; color: var(--muted); font-weight: 600; letter-spacing: 0; }
+.side-lbl { display: inline-block; background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 4px 12px; font-size: 14px; font-weight: 600; }
+.r-dots { display: flex; gap: 4px; margin: 8px 0 16px; }
+.r-dots i { flex: 1; height: 5px; border-radius: 99px; background: var(--bg2); }
+.r-dots i.done { background: var(--ok); }
+.r-dots i.cur { background: var(--accent); }
+.r-item { text-align: center; }
+.r-item h2 { font-size: 24px; margin-top: 4px; }
+.reps-count { font-size: 80px; }
+.reps-count small { font-size: 24px; }
+
+/* ---- Análisis de vídeo ---- */
+.vwrap { position: relative; margin: 12px 0; border-radius: 14px; overflow: hidden; background: #000; }
+.vwrap video { display: block; width: 100%; height: auto; max-height: 70vh; }
+.vwrap canvas { position: absolute; left: 0; top: 0; pointer-events: none; }
+.an-progress { margin: 12px 0; }
+.hidden { display: none !important; }
+label.btn { cursor: pointer; }
+.an-score { display: flex; gap: 16px; align-items: center; margin: 14px 0; }
+.score { font-size: 52px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+.score small { font-size: 18px; color: var(--muted); }
+.score.ok, .score-sm.ok { color: var(--ok); }
+.score.mid, .score-sm.mid { color: var(--warn); }
+.score.low, .score-sm.low { color: var(--bad); }
+.score-sm { font-size: 20px !important; font-weight: 800; min-width: 36px; text-align: center; }
+.rep-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.rep-chips button { border: 1px solid var(--line); background: var(--bg2); border-radius: 99px; padding: 6px 12px; font-size: 13.5px; }
+.rep-chips button.ok { border-color: #1f6b40; }
+.rep-chips button.bad { border-color: #7a2630; color: #ffb3bb; }
+.card.issue.bad { border-left: 4px solid var(--bad); }
+.card.issue.warn { border-left: 4px solid var(--warn); }
+.card.issue.good { border-left: 4px solid var(--ok); }
+.fix { color: var(--text); }
+.rep-ok { fill: var(--ok); opacity: .08; }
+.rep-bad { fill: var(--bad); opacity: .14; }
+
+/* 6 pestañas */
+.tabbar a { padding: 4px 4px; font-size: 10.5px; flex: 1; }

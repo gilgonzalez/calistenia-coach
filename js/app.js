@@ -1,12 +1,13 @@
 import {
   TRACKS, TRACK_ORDER, ACHIEVEMENTS, TIER_LABEL, RPE_OPTIONS, MOBILITY, TEST_FIELDS, PAIN_ZONES,
-  EQUIP_LABEL, WEEKDAYS, RANKS,
+  EQUIP_LABEL, WEEKDAYS, RANKS, COOLDOWN, YT,
 } from './data.js';
+import * as P from './pose.js';
 import * as C from './coach.js';
 import { load, save, exportData, parseImport, defaultState } from './store.js';
 
 let S = load();
-const ui = { ck: null, summary: null, testResult: null, test: {}, ob: null, cur: null, curKey: null, beeped: false, confirm: null, mob: {} };
+const ui = { ck: null, summary: null, testResult: null, test: {}, ob: null, cur: null, curKey: null, beeped: false, confirm: null, routine: null, an: null };
 const $app = document.getElementById('app');
 const persist = () => save(S);
 
@@ -22,12 +23,18 @@ const targetTxt = b => {
   return same ? `${ts.length} × ${ts[0]}${unit(b)}${side}` : `${ts.join('-')}${unit(b)}${side}`;
 };
 
+const ytUrl = (it, id) => `https://www.youtube.com/results?search_query=${encodeURIComponent((it.yt || YT[id] || it.name.replace(/\(.*?\)/g, '')) + ' técnica')}`;
+const ytLink = (it, id) => `<a class="yt" href="${ytUrl(it, id)}" target="_blank" rel="noopener">▶ Ver ejemplo en vídeo</a>`;
+const howTo = (it, id) => it.desc ? `<details class="how"><summary>¿Cómo se hace?</summary><p>${esc(it.desc)}</p>${ytLink(it, id)}</details>` : '';
+const itemDur = it => `${it.secs ? `${it.secs} s` : it.reps ? `${it.reps} reps` : (it.dur || '')}${it.side ? ' por lado' : ''}${(it.sets || 1) > 1 ? ` · ${it.sets} rondas` : ''}`;
+const lastAnalysis = exId => [...(S.analyses || [])].reverse().find(a => a.exId === exId);
+
 // ---------- Utilidades de UI ----------
 
-function beep() {
+function beep(times = 2) {
   try {
     const ctx = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
-    [0, 0.25].forEach(t => {
+    [0, 0.25].slice(0, times).forEach(t => {
       const o = ctx.createOscillator(), g = ctx.createGain();
       o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
       g.gain.setValueAtTime(0.25, ctx.currentTime + t);
@@ -35,7 +42,7 @@ function beep() {
       o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.2);
     });
   } catch { /* sin audio */ }
-  navigator.vibrate?.([200, 100, 200]);
+  navigator.vibrate?.(times > 1 ? [200, 100, 200] : 120);
 }
 
 let wakeLock = null;
@@ -83,7 +90,7 @@ function barChart(bars, { h = 140, goal = null } = {}) {
 
 const nav = active => `
   <nav class="tabbar">
-    ${[['home', '🏠', 'Hoy'], ['progress', '🪜', 'Progreso'], ['history', '📊', 'Historial'], ['medals', '🏅', 'Logros'], ['profile', '👤', 'Perfil']]
+    ${[['home', '🏠', 'Hoy'], ['progress', '🪜', 'Progreso'], ['tech', '📹', 'Técnica'], ['history', '📊', 'Historial'], ['medals', '🏅', 'Logros'], ['profile', '👤', 'Perfil']]
       .map(([r, i, l]) => `<a href="#/${r}" class="${active === r ? 'on' : ''}"><span>${i}</span>${l}</a>`).join('')}
   </nav>`;
 
@@ -230,6 +237,7 @@ function blockCard(b, i) {
       <div class="muted small">${t ? `${t.icon} ${t.name} · ` : ''}${targetTxt(b)} · descanso ${b.rest}s</div>
       ${b.tempo ? `<div class="small accent">Tempo: ${esc(b.tempo)}</div>` : ''}
       ${b.isAlt ? `<div class="small muted">Variante sin ${EQUIP_LABEL[b.needs]}</div>` : ''}
+      ${howTo(b, b.exId)}
     </div>
   </div>`;
 }
@@ -250,7 +258,7 @@ function vPreview() {
       ${s.notes.map(n => `<p class="note"><span>${n.icon}</span>${esc(n.text)}</p>`).join('')}
     </section>
     <section class="card"><b>🔥 Calentamiento</b>
-      <ul class="plain">${s.warmup.map(w => `<li>${esc(w.name)} <span class="muted">· ${esc(w.dur)}</span></li>`).join('')}</ul>
+      <ul class="plain">${s.warmup.map(w => `<li>${esc(w.name)} <span class="muted">· ${itemDur(w)}</span>${howTo(w)}</li>`).join('')}</ul>
     </section>
     <section><h3>Bloque principal</h3>${s.blocks.map(blockCard).join('')}</section>
     <button class="btn primary big" data-a="begin">Empezar</button>
@@ -269,11 +277,11 @@ function vRun() {
   const elapsed = `<span id="elapsed">${fmtSecs(Math.floor((Date.now() - new Date(a.startedAt)) / 1000))}</span>`;
   const head = `<header class="run-top"><button class="back" data-a="pause">‹</button><div class="grow"><div class="bar thin"><i style="width:${Math.round((a.step / steps.length) * 100)}%"></i></div></div>${elapsed}</header>`;
 
-  if (a.phase === 'warmup') return page(`${head}
-    <h2>🔥 Calentamiento</h2>
-    <p class="muted">Nunca te lo saltes. Prepara articulaciones y sistema nervioso.</p>
-    <div class="checklist">${s.warmup.map((w, i) => `<label class="toggle"><input type="checkbox" ${a.warm?.[i] ? 'checked' : ''} data-warm="${i}"><span>${esc(w.name)} <span class="muted">· ${esc(w.dur)}</span></span></label>`).join('')}</div>
-    <button class="btn primary big" data-a="warm-done">Calentamiento hecho →</button>`);
+  if (a.phase === 'warmup') {
+    if (!a.routine) a.routine = newRoutine(s.warmup, 'warmup');
+    return page(`${head}${routineBody(a.routine, '🔥 Calentamiento', 'Nunca te lo saltes: prepara articulaciones y sistema nervioso.')}
+      <button class="btn ghost" data-a="warm-done">Saltar calentamiento</button>`);
+  }
 
   const st = steps[a.step];
   const b = s.blocks[st.b];
@@ -293,6 +301,9 @@ function vRun() {
       <h2>${esc(b.name)}</h2>
       <div class="set-dots">${b.targets.map((tg, i) => `<span class="${b.logs[i] != null ? (b.logs[i] >= tg ? 'hit' : 'miss') : i === st.s ? 'cur' : ''}">${b.logs[i] != null ? b.logs[i] : tg}</span>`).join('')}</div>
       ${b.tempo ? `<div class="tempo">⏳ ${esc(b.tempo)}</div>` : ''}
+      ${b.desc ? `<p class="ex-desc">${esc(b.desc)}</p>` : ''}
+      <div class="row center">${ytLink(b, b.exId)}${P.ANALYSIS[b.exId] ? `<a class="yt" href="#/analyze/${b.exId}">📹 Analizar mi técnica</a>` : ''}</div>
+      ${(() => { const la = lastAnalysis(b.exId); const top = la?.issues?.[0]; return top ? `<p class="last-an">📹 En tu último vídeo: <b>${esc(top.title)}</b>. ${esc(top.fix)}</p>` : ''; })()}
     </div>`;
 
   if (a.phase === 'rpe') return page(`${head}${exHead}
@@ -317,12 +328,15 @@ function vRun() {
   let input;
   if (b.type === 'time') {
     const running = !!a.holdStart;
-    const shown = running ? Math.floor((Date.now() - a.holdStart) / 1000) : ui.cur;
+    const prep = running && Date.now() < a.holdStart;
+    const shown = running ? Math.max(0, Math.floor((Date.now() - a.holdStart) / 1000)) : ui.cur;
+    const sideLbl = b.side ? `<div class="side-lbl">${a.holdSide === 2 ? `Lado 2 · lado 1: ${a.side1}s` : 'Lado 1'}</div>` : '';
     input = `<div class="hold">
-      <div class="big-count" id="hold-count">${shown}<small>s</small></div>
+      ${sideLbl}
+      <div class="ring" style="--p:${Math.min(1, shown / target)}"><div class="big-count" id="hold-count">${prep ? `<small>Prepárate</small>${Math.ceil((a.holdStart - Date.now()) / 1000)}` : `${shown}<small>s</small>`}</div></div>
       <div class="muted">Objetivo ${target}s${sideTxt}</div>
       ${running ? `<button class="btn primary big" data-a="hold-stop">⏹ Parar</button>`
-        : `<button class="btn ghost" data-a="hold-start">▶ Cronómetro</button>
+        : `<button class="btn ${b.side && a.holdSide === 2 ? 'primary big' : 'ghost'}" data-a="hold-start">▶ ${b.side && a.holdSide === 2 ? 'Empezar lado 2' : 'Iniciar temporizador'}</button>
            <div class="stepper"><button data-a="adj" data-d="-5">−5</button><span>${ui.cur}s</span><button data-a="adj" data-d="5">+5</button></div>
            <button class="btn primary big" data-a="log-set">✓ Serie hecha</button>`}
     </div>`;
@@ -383,8 +397,9 @@ function vSummary() {
     ${r.achievements.map(a => `<section class="card medal-new ${a.tier}"><span class="medal-ic">${a.icon}</span><div><b>Medalla: ${esc(a.name)}</b><div class="small muted">${esc(a.desc)}</div></div></section>`).join('')}
     ${r.regressions.map(t => `<section class="card warn"><b>⚠️ ${TRACKS[t].name}: llevas 3 sesiones muy por debajo del objetivo.</b><p class="small">Bajar un nivel y dominarlo te hará llegar antes. Puedes hacerlo en Progreso.</p></section>`).join('')}
     <section class="card"><b>🧑‍🏫 Correcciones del coach</b>${r.corrections.map(c => `<p class="note"><span>${c.icon}</span>${esc(c.text)}</p>`).join('')}</section>
-    <section class="card"><b>🧊 Vuelta a la calma</b><ul class="plain">${r.cooldown.map(c => `<li>${esc(c.name)} <span class="muted">· ${esc(c.dur)}</span></li>`).join('')}</ul></section>
-    <button class="btn primary big" data-a="go" data-r="home">Terminar</button>
+    <section class="card"><b>🧊 Vuelta a la calma</b><p class="small muted">5 minutos de estiramientos guiados con temporizador. Tu cuerpo te lo agradecerá mañana.</p>
+      <button class="btn primary big" data-a="routine" data-k="cooldown">🧊 Empezar vuelta a la calma</button></section>
+    <button class="btn ghost" data-a="go" data-r="home">Terminar sin estirar</button>
   `);
 }
 
@@ -565,10 +580,259 @@ function vTestResult() {
 function vMobility() {
   return page(`
     <header class="top"><button class="back" data-a="go" data-r="home">‹</button><h2>🧘 Movilidad</h2></header>
-    <p class="muted">10-12 minutos. Respira lento, sin forzar. Ideal en días de descanso.</p>
-    <div class="checklist">${MOBILITY.map((m, i) => `<label class="toggle"><input type="checkbox" data-mob="${i}" ${ui.mob[i] ? 'checked' : ''}><span><b>${esc(m.name)}</b> <span class="muted">· ${esc(m.dur)}</span><br><span class="small muted">${esc(m.desc)}</span></span></label>`).join('')}</div>
-    <button class="btn primary big" data-a="mob-done">Registrar sesión (+30 XP)</button>
+    <p class="muted">Unos 12 minutos guiados con temporizador. Respira lento y no fuerces. Ideal en días de descanso.</p>
+    <ul class="plain">${MOBILITY.map(m => `<li>${esc(m.name)} <span class="muted">· ${itemDur(m)}</span>${howTo(m)}</li>`).join('')}</ul>
+    <button class="btn primary big" data-a="routine" data-k="mobility">▶ Empezar</button>
   `);
+}
+
+// ---------- Rutinas guiadas (calentamiento, vuelta a la calma, movilidad) ----------
+
+const newRoutine = (items, kind) => ({ kind, items, idx: 0, set: 1, side: 1, endAt: null, prepEnd: null, remain: null });
+
+function routineBody(R, title, intro) {
+  const it = R.items[R.idx];
+  const sets = it.sets || 1;
+  const now = Date.now();
+  let timer = '';
+  if (it.secs) {
+    const running = !!R.endAt;
+    const prep = running && now < R.prepEnd;
+    const left = running ? Math.max(0, Math.ceil((R.endAt - now) / 1000)) : (R.remain ?? it.secs);
+    const p = 1 - left / it.secs;
+    timer = `<div class="ring" style="--p:${prep ? 0 : p}"><div class="big-count" id="r-count">${prep ? `<small>Prepárate</small>${Math.ceil((R.prepEnd - now) / 1000)}` : `${left}<small>s</small>`}</div></div>
+      ${running ? '<button class="btn ghost big" data-a="r-pause">⏸ Pausa</button>' : `<button class="btn primary big" data-a="r-start">▶ ${R.remain != null ? 'Continuar' : 'Iniciar temporizador'}</button>`}
+      <button class="btn ghost" data-a="r-next">Siguiente ›</button>`;
+  } else {
+    timer = `<div class="big-count reps-count">${it.reps ?? ''}<small>${it.reps ? ' reps' : esc(it.dur || '')}</small></div>
+      <button class="btn primary big" data-a="r-next">✓ Hecho</button>`;
+  }
+  const status = [sets > 1 ? `Ronda ${R.set} de ${sets}` : '', it.side ? `Lado ${R.side === 1 ? 'izquierdo' : 'derecho'}` : ''].filter(Boolean).join(' · ');
+  return `<h2>${title}</h2>
+    <p class="muted small">${intro}</p>
+    <div class="r-dots">${R.items.map((_, i) => `<i class="${i < R.idx ? 'done' : i === R.idx ? 'cur' : ''}"></i>`).join('')}</div>
+    <div class="r-item">
+      <div class="muted small">${R.idx + 1} de ${R.items.length}${status ? ` · <b class="accent">${status}</b>` : ''}</div>
+      <h2>${esc(it.name)}</h2>
+      <p class="ex-desc">${esc(it.desc || '')}</p>
+      ${ytLink(it)}
+      ${timer}
+    </div>
+    ${R.idx > 0 ? '<button class="btn ghost small" data-a="r-prev">‹ Anterior</button>' : ''}
+    ${R.items[R.idx + 1] ? `<p class="muted small center">Después: ${esc(R.items[R.idx + 1].name)}</p>` : ''}`;
+}
+
+function vRoutine() {
+  const R = ui.routine;
+  if (!R) { go('home'); return ''; }
+  keepAwake(true);
+  const t = R.kind === 'cooldown' ? ['🧊 Vuelta a la calma', 'Respira profundo y relaja en cada estiramiento.'] : ['🧘 Movilidad', 'Sin forzar: busca tensión agradable, nunca dolor.'];
+  return page(`<header class="run-top"><button class="back" data-a="r-exit">‹</button><div class="grow"></div></header>${routineBody(R, ...t)}`);
+}
+
+const activeRoutine = () => (location.hash.startsWith('#/run') ? S.active?.routine : ui.routine);
+
+function routineAdvance(R) {
+  const it = R.items[R.idx];
+  if (it.side && R.side === 1) R.side = 2;
+  else if (R.set < (it.sets || 1)) { R.set++; R.side = 1; }
+  else { R.idx++; R.set = 1; R.side = 1; }
+  R.endAt = R.prepEnd = R.remain = null;
+  R.startBeeped = false;
+  if (R.idx >= R.items.length) return routineDone(R);
+  persist(); rerender();
+}
+
+function routineDone(R) {
+  if (R.kind === 'warmup') { S.active.phase = 'work'; persist(); render(); return; }
+  ui.routine = null;
+  if (R.kind === 'mobility') {
+    const fresh = C.logMobility(S);
+    S.xp += fresh.length * 50;
+  }
+  persist(); keepAwake(false); go('home');
+}
+
+// ---------- Técnica (análisis de vídeo) ----------
+
+const analyzable = () => {
+  const out = [];
+  for (const t of TRACK_ORDER) TRACKS[t].levels.forEach((l, i) => {
+    if (P.ANALYSIS[l.id]) out.push({ id: l.id, name: l.name, track: t, level: i });
+    if (l.alt && P.ANALYSIS[l.alt.id]) out.push({ id: l.alt.id, name: l.alt.name, track: t, level: i });
+  });
+  return out;
+};
+const exById = id => {
+  for (const t of TRACK_ORDER) for (const l of TRACKS[t].levels) { if (l.id === id) return { ...l, track: t }; if (l.alt?.id === id) return { ...l.alt, track: t }; }
+  return null;
+};
+
+function vTech() {
+  const mine = TRACK_ORDER.map(t => C.exerciseFor(S, t, S.levels[t])).filter(e => P.ANALYSIS[e.id]);
+  const all = analyzable();
+  const hist = [...(S.analyses || [])].reverse();
+  return page(`
+    <header class="top"><h1>Técnica</h1></header>
+    <p class="muted">Grábate haciendo una serie y te corrijo: cuento repeticiones, mido ángulos y alineaciones y te digo qué falla y cómo arreglarlo. <b>El vídeo se analiza en tu móvil y nunca se sube a ningún sitio.</b></p>
+    <h3>Tus ejercicios actuales</h3>
+    ${mine.map(e => `<a class="list-item" href="#/analyze/${e.id}"><span>${TRACKS[exById(e.id).track].icon}</span><div class="grow"><b>${esc(e.name)}</b>${(() => { const la = lastAnalysis(e.id); return la ? `<div class="muted small">Último: ${la.score}/100 · ${fmtDate(la.date)}</div>` : '<div class="muted small">Sin analizar</div>'; })()}</div><span class="chev">›</span></a>`).join('')}
+    <label class="field">Otro ejercicio
+      <select id="tech-other"><option value="">Elige…</option>${TRACK_ORDER.map(t => `<optgroup label="${TRACKS[t].name}">${all.filter(e => e.track === t).map(e => `<option value="${e.id}">${esc(e.name)}</option>`).join('')}</optgroup>`).join('')}</select>
+    </label>
+    ${hist.length ? `<h3>Historial de análisis</h3>${hist.slice(0, 20).map(h => `<div class="list-item"><span class="score-sm ${h.score >= 80 ? 'ok' : h.score >= 55 ? 'mid' : 'low'}">${h.score}</span><div class="grow"><b>${esc(h.name)}</b><div class="muted small">${fmtDate(h.date)} · ${h.reps ? `${h.reps} reps` : h.hold ? `${h.hold.duration}s` : ''}${h.issues[0] ? ` · ${esc(h.issues[0].title)}` : ' · sin errores'}</div></div></div>`).join('')}` : ''}
+  `, 'tech');
+}
+
+function vAnalyze(exId) {
+  const ex = exById(exId);
+  if (!ex || !P.ANALYSIS[exId]) { go('tech'); return ''; }
+  if (!ui.an || ui.an.exId !== exId) { if (ui.an?.videoUrl) URL.revokeObjectURL(ui.an.videoUrl); ui.an = { exId, status: 'idle' }; }
+  const an = ui.an;
+  const isHold = ['plank', 'handstand', 'lsit'].includes(P.ANALYSIS[exId][0]);
+  const back = S.active?.started ? 'run' : 'tech';
+  const r = an.res;
+  return page(`
+    <header class="top"><button class="back" data-a="go" data-r="${back}">‹</button><h2>${esc(ex.name)}</h2></header>
+    ${an.status !== 'done' ? `<section class="card">
+      <b>🎬 Cómo grabarte</b>
+      <p class="small">📐 ${esc(P.ANALYSIS[exId][2])}</p>
+      <p class="small">🔁 ${isHold ? 'Graba entre 10 y 30 segundos de mantenimiento.' : 'Graba una serie de 3 a 8 repeticiones, empezando ya en posición.'}</p>
+      <p class="small">💡 Buena luz, fondo despejado y ropa que contraste. Apoya el móvil, no lo sujetes en la mano.</p>
+    </section>
+    <div class="row">
+      <label class="btn primary grow">🎥 Grabar<input type="file" accept="video/*" capture="environment" data-an-file hidden></label>
+      <label class="btn ghost grow">🖼️ Galería<input type="file" accept="video/*" data-an-file hidden></label>
+    </div>` : ''}
+    ${an.videoUrl ? `<div class="vwrap"><video id="an-video" src="${an.videoUrl}" playsinline muted controls preload="auto"></video><canvas id="an-canvas"></canvas></div>` : ''}
+    ${an.videoUrl && an.status !== 'done' ? `
+      <div id="an-progress" class="an-progress ${an.status === 'idle' || an.status === 'error' ? 'hidden' : ''}"><div class="bar"><i style="width:0%"></i></div><span class="small muted">Preparando…</span></div>
+      ${an.status === 'error' ? `<p class="warn-txt">No se pudo analizar: ${esc(an.err)}</p>` : ''}
+      <button class="btn primary big" data-a="an-run" id="an-run" ${an.status === 'loading' || an.status === 'processing' ? 'disabled' : ''}>🔍 Analizar técnica</button>
+      <p class="muted small center">La primera vez descarga el modelo de detección de postura (~10 MB).</p>` : ''}
+    ${r ? `
+      <section class="an-score">
+        <div class="score ${r.score >= 80 ? 'ok' : r.score >= 55 ? 'mid' : 'low'}">${r.score}<small>/100</small></div>
+        <div>${r.repCount ? `<b>${r.repCount} repeticiones detectadas</b>` : r.hold ? `<b>${r.hold.duration} s de mantenimiento</b><div class="small muted">${r.hold.goodSecs} s con buena forma (${r.hold.goodPct}%)</div>` : ''}
+          ${r.failed ? '' : `<div class="small muted">Vista: ${r.view === 'side' ? 'lateral' : r.view === 'front' ? 'frontal' : 'diagonal'}</div>`}</div>
+      </section>
+      ${r.notes.map(n => `<p class="small warn-txt">ℹ️ ${esc(n)}</p>`).join('')}
+      ${r.reps.length ? `<div class="rep-chips">${r.reps.map(x => `<button class="${x.flags.length ? 'bad' : 'ok'}" data-a="an-seek" data-t="${x.bottomT}">Rep ${x.i}${x.flags.length ? ' ⚠️' : ' ✓'}</button>`).join('')}</div>` : ''}
+      ${r.issues.map(i => `<section class="card issue ${i.level}">
+        <b>${i.level === 'good' ? '✅' : i.level === 'bad' ? '❌' : '⚠️'} ${esc(i.title)}</b>
+        <p class="small">${esc(i.detail)}</p>
+        <p class="small fix">👉 ${esc(i.fix)}</p>
+        ${i.reps.length ? `<div class="rep-chips small">${i.reps.map(n => `<button data-a="an-seek" data-t="${r.reps[n - 1].bottomT}">Ver rep ${n}</button>`).join('')}</div>` : ''}
+      </section>`).join('')}
+      ${r.chart ? `<section class="card"><b>${esc(r.chart.label)}</b>${seriesChart(r.chart, r.reps)}</section>` : ''}
+      <button class="btn ghost big" data-a="an-reset">Analizar otro vídeo</button>
+      <p class="muted small">El análisis mide ángulos en 2D desde un solo punto de vista: es una guía muy útil, no un juez infalible. Ante dolor, consulta a un profesional.</p>` : ''}
+  `);
+}
+
+function seriesChart(ch, reps) {
+  const pts = ch.series.filter(p => p.v != null);
+  if (pts.length < 2) return '';
+  const w = 340, h = 150, px = 28, py = 16;
+  const t0 = ch.series[0].t, t1 = ch.series[ch.series.length - 1].t || 1;
+  let min = Math.min(...pts.map(p => p.v), ch.ref ?? Infinity), max = Math.max(...pts.map(p => p.v), ch.ref ?? -Infinity);
+  if (min === max) { min -= 1; max += 1; }
+  const x = t => px + ((t - t0) / (t1 - t0 || 1)) * (w - px - 8);
+  const y = v => h - py - ((v - min) / (max - min)) * (h - py * 2);
+  let d = '', pen = false;
+  ch.series.forEach(p => { if (p.v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)} `; pen = true; });
+  return `<svg viewBox="0 0 ${w} ${h}" class="chart">
+    ${reps.map(r => `<rect x="${x(r.t0)}" y="${py / 2}" width="${Math.max(2, x(r.t1) - x(r.t0))}" height="${h - py * 1.5}" class="${r.flags.length ? 'rep-bad' : 'rep-ok'}"/>`).join('')}
+    ${ch.ref != null ? `<line x1="${px}" x2="${w - 8}" y1="${y(ch.ref)}" y2="${y(ch.ref)}" class="chart-goal"/><text x="${w - 8}" y="${y(ch.ref) - 3}" class="chart-axis" text-anchor="end">${ch.ref}${ch.unit}</text>` : ''}
+    <path d="${d}" class="chart-line"/>
+    <text x="2" y="${y(max) + 4}" class="chart-axis">${Math.round(max)}</text>
+    <text x="2" y="${y(min)}" class="chart-axis">${Math.round(min)}</text>
+    <text x="${px}" y="${h - 2}" class="chart-axis">0 s</text>
+    <text x="${w - 8}" y="${h - 2}" class="chart-axis" text-anchor="end">${t1.toFixed(0)} s</text>
+  </svg>`;
+}
+
+function setupOverlay() {
+  const v = document.getElementById('an-video'), cv = document.getElementById('an-canvas');
+  const an = ui.an;
+  if (!v || !cv || !an?.data) return;
+  const ctx = cv.getContext('2d');
+  const draw = () => {
+    const dpr = window.devicePixelRatio || 1;
+    const cw = v.clientWidth, ch = v.clientHeight;
+    if (cv.width !== cw * dpr) { cv.width = cw * dpr; cv.height = ch * dpr; cv.style.width = cw + 'px'; cv.style.height = ch + 'px'; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    const fr = an.data.frames;
+    const i = Math.min(fr.length - 1, Math.max(0, Math.round(v.currentTime * an.data.fps)));
+    const f = fr[i];
+    if (!f?.lm) return;
+    const rep = an.res.reps.find(r => v.currentTime >= r.t0 - 0.1 && v.currentTime <= r.t1 + 0.1);
+    const col = rep ? (rep.flags.length ? '#ff4d5e' : '#3ccf7a') : '#ff9a4a';
+    ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.lineCap = 'round';
+    for (const [a, b] of P.CONNECTIONS) {
+      const A = f.lm[a], B = f.lm[b];
+      if ((A.visibility ?? 1) < 0.3 || (B.visibility ?? 1) < 0.3) continue;
+      ctx.beginPath(); ctx.moveTo(A.x * cw, A.y * ch); ctx.lineTo(B.x * cw, B.y * ch); ctx.stroke();
+    }
+    ctx.fillStyle = '#fff';
+    for (const k of [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) { const p = f.lm[k]; if ((p.visibility ?? 1) < 0.3) continue; ctx.beginPath(); ctx.arc(p.x * cw, p.y * ch, 3.5, 0, 7); ctx.fill(); }
+    if (rep) {
+      const label = `Rep ${rep.i}${rep.flags.length ? ' · ' + rep.flags.join(', ') : ' ✓'}`;
+      ctx.font = '600 14px -apple-system, sans-serif';
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(8, 8, tw + 16, 26);
+      ctx.fillStyle = col; ctx.fillText(label, 16, 26);
+    }
+  };
+  const loop = () => { draw(); if (!v.paused && !v.ended) (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(loop) : requestAnimationFrame(loop)); };
+  v.addEventListener('play', loop);
+  v.addEventListener('seeked', draw);
+  v.addEventListener('loadeddata', draw);
+  window.addEventListener('resize', draw);
+  setTimeout(draw, 50);
+}
+
+async function runAnalysis() {
+  const an = ui.an;
+  const v = document.getElementById('an-video');
+  const prog = document.getElementById('an-progress');
+  const btn = document.getElementById('an-run');
+  const set = (txt, p) => { prog.classList.remove('hidden'); prog.querySelector('span').textContent = txt; if (p != null) prog.querySelector('i').style.width = Math.round(p * 100) + '%'; };
+  btn.disabled = true;
+  try {
+    an.status = 'loading';
+    set('Cargando el modelo de detección de postura…', 0.02);
+    // iOS no pinta fotogramas de un vídeo que nunca se ha reproducido
+    try { await v.play(); v.pause(); } catch { /* ignorar */ }
+    if (v.readyState < 1) await new Promise(r => v.addEventListener('loadedmetadata', r, { once: true }));
+    if (!isFinite(v.duration)) { // algunos WebM no traen duración hasta llegar al final
+      await new Promise(r => { v.addEventListener('durationchange', r, { once: true }); v.currentTime = 1e9; setTimeout(r, 3000); });
+    }
+    await P.getLandmarker();
+    an.status = 'processing';
+    const data = await P.extractPoses(v, p => set(`Analizando fotogramas… ${Math.round(p * 100)}%`, p));
+    an.data = data;
+    an.res = P.analyze(data, an.exId);
+    an.status = 'done';
+    if (an.res.failed) { rerender(); return; }
+    const ex = exById(an.exId);
+    S.analyses = S.analyses || [];
+    S.analyses.push({
+      id: C.uid(), date: new Date().toISOString(), exId: an.exId, name: ex.name, score: an.res.score, reps: an.res.repCount, hold: an.res.hold,
+      issues: an.res.issues.filter(i => i.level !== 'good').map(i => ({ level: i.level, title: i.title, fix: i.fix })),
+    });
+    const fresh = C.checkAchievements(S);
+    S.xp += 20 + fresh.length * 50;
+    persist();
+    rerender();
+  } catch (e) {
+    console.error(e);
+    an.status = 'error';
+    an.err = e?.message || String(e);
+    if (!navigator.onLine) an.err = 'Sin conexión: la primera vez necesitas internet para descargar el modelo.';
+    rerender();
+  }
 }
 
 // ---------- Router ----------
@@ -576,16 +840,19 @@ function vMobility() {
 const VIEWS = {
   home: vHome, checkin: vCheckin, preview: vPreview, run: vRun, summary: vSummary, progress: vProgress, history: vHistory,
   workout: vWorkout, medals: vMedals, profile: vProfile, test: vTest, 'test-result': vTestResult, mobility: vMobility,
+  routine: vRoutine, tech: vTech, analyze: vAnalyze,
 };
 
 function render() {
   const [name, arg] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
   let html;
   if (!S.profile) html = vOnboarding();
-  else if (S.active?.started && name !== 'run' && name !== 'home' && !['progress', 'history', 'medals', 'profile', 'workout'].includes(name)) { go('run'); return; }
+  else if (S.active?.started && name !== 'run' && name !== 'home' && !['progress', 'history', 'medals', 'profile', 'workout', 'tech', 'analyze'].includes(name)) { go('run'); return; }
   else html = (VIEWS[name] || vHome)(arg);
   if (html) { $app.innerHTML = html; }
-  if (name !== 'run') keepAwake(false);
+  if (name !== 'run' && name !== 'routine') keepAwake(false);
+  if (name === 'analyze') setupOverlay();
+  if (name === 'tech') document.getElementById('tech-other')?.addEventListener('change', e => { if (e.target.value) go('analyze/' + e.target.value); });
   window.scrollTo(0, 0);
 }
 
@@ -632,6 +899,42 @@ const actions = {
   },
   resume: () => go('run'),
   pause: () => { persist(); go('home'); },
+  routine: el => {
+    ui.routine = newRoutine(el.dataset.k === 'cooldown' ? COOLDOWN : MOBILITY, el.dataset.k);
+    go('routine');
+  },
+  'r-start': () => {
+    const R = activeRoutine();
+    const it = R.items[R.idx];
+    const now = Date.now();
+    R.prepEnd = now + (R.remain != null ? 0 : 3000);
+    R.endAt = R.prepEnd + (R.remain ?? it.secs) * 1000;
+    R.remain = null;
+    R.startBeeped = R.prepEnd <= now;
+    persist(); rerender();
+  },
+  'r-pause': () => {
+    const R = activeRoutine();
+    const now = Date.now();
+    R.remain = now < R.prepEnd ? null : Math.max(1, Math.ceil((R.endAt - now) / 1000));
+    R.endAt = R.prepEnd = null;
+    persist(); rerender();
+  },
+  'r-next': () => routineAdvance(activeRoutine()),
+  'r-prev': () => {
+    const R = activeRoutine();
+    R.idx = Math.max(0, R.idx - 1); R.set = 1; R.side = 1; R.endAt = R.prepEnd = R.remain = null;
+    persist(); rerender();
+  },
+  'r-exit': () => { ui.routine = null; go('home'); },
+  'an-run': () => runAnalysis(),
+  'an-seek': el => {
+    const v = document.getElementById('an-video');
+    if (!v) return;
+    v.pause(); v.currentTime = +el.dataset.t;
+    v.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  },
+  'an-reset': () => { if (ui.an?.videoUrl) URL.revokeObjectURL(ui.an.videoUrl); ui.an = { exId: ui.an.exId, status: 'idle' }; rerender(); },
   'warm-done': () => {
     S.active.phase = 'work';
     const steps = C.buildSteps(S.active.session);
@@ -642,8 +945,17 @@ const actions = {
     ui.cur = Math.max(0, (ui.cur || 0) + +el.dataset.d);
     rerender();
   },
-  'hold-start': () => { S.active.holdStart = Date.now(); ui.beeped = false; persist(); rerender(); },
-  'hold-stop': () => { ui.cur = Math.floor((Date.now() - S.active.holdStart) / 1000); S.active.holdStart = null; persist(); rerender(); },
+  'hold-start': () => { S.active.holdStart = Date.now() + 3000; ui.beeped = false; ui.startBeeped = false; persist(); rerender(); },
+  'hold-stop': () => {
+    const a = S.active;
+    const secs = Math.max(0, Math.floor((Date.now() - a.holdStart) / 1000));
+    a.holdStart = null;
+    const st = C.buildSteps(a.session)[a.step];
+    const b = a.session.blocks[st.b];
+    if (b.side && a.holdSide !== 2) { a.side1 = secs; a.holdSide = 2; ui.cur = secs; }
+    else { ui.cur = b.side && a.side1 != null ? Math.min(a.side1, secs) : secs; }
+    persist(); rerender();
+  },
   'log-set': () => {
     const a = S.active;
     const steps = C.buildSteps(a.session);
@@ -651,6 +963,7 @@ const actions = {
     const b = a.session.blocks[st.b];
     b.logs[st.s] = ui.cur;
     ui.curKey = null;
+    a.holdSide = null; a.side1 = null; a.holdStart = null;
     const lastOfBlock = !steps.slice(a.step + 1).some(x => x.b === st.b);
     if (lastOfBlock) { a.phase = 'rpe'; persist(); render(); }
     else afterSet(st.rest);
@@ -703,12 +1016,6 @@ const actions = {
     ui.testResult = { ...C.applyTest(S, { ...ui.test }), initial: false };
     ui.test = {};
     persist(); go('test-result');
-  },
-  'mob-done': () => {
-    const fresh = C.logMobility(S);
-    S.xp += fresh.length * 50;
-    ui.mob = {};
-    persist(); go('home');
   },
   // Onboarding
   'ob-day': el => {
@@ -768,10 +1075,10 @@ $app.addEventListener('change', async e => {
     const visible = () => TEST_FIELDS.filter(f => f.show(ui.test, eq)).map(f => f.k).join();
     const shown = [...box.querySelectorAll('[data-test]')].map(i => i.dataset.test).join();
     if (box && eq && visible() !== shown) box.outerHTML = testForm(eq);
-  } else if (t.dataset.warm) {
-    S.active.warm = { ...S.active.warm, [t.dataset.warm]: t.checked }; persist();
-  } else if (t.dataset.mob) {
-    ui.mob[t.dataset.mob] = t.checked;
+  } else if (t.dataset.anFile != null && t.files?.[0]) {
+    if (ui.an.videoUrl) URL.revokeObjectURL(ui.an.videoUrl);
+    ui.an = { exId: ui.an.exId, status: 'idle', videoUrl: URL.createObjectURL(t.files[0]) };
+    rerender();
   } else if (t.dataset.eq) {
     S.profile.equip[t.dataset.eq] = t.checked; persist();
   } else if (t.dataset.aChange === 'reminders') {
@@ -803,9 +1110,28 @@ async function enableReminders() {
 
 // ---------- Temporizadores ----------
 
+function tickRoutine(R) {
+  if (!R?.endAt) return;
+  const now = Date.now();
+  const el = document.getElementById('r-count');
+  const ring = el?.parentElement;
+  const it = R.items[R.idx];
+  if (now < R.prepEnd) {
+    if (el) el.innerHTML = `<small>Prepárate</small>${Math.ceil((R.prepEnd - now) / 1000)}`;
+    return;
+  }
+  if (!R.startBeeped) { R.startBeeped = true; beep(1); }
+  const left = Math.max(0, Math.ceil((R.endAt - now) / 1000));
+  if (el) el.innerHTML = `${left}<small>s</small>`;
+  if (ring) ring.style.setProperty('--p', 1 - left / it.secs);
+  if (now >= R.endAt) { beep(); routineAdvance(R); }
+}
+
 function tick() {
+  if (location.hash.startsWith('#/routine')) return tickRoutine(ui.routine);
   const a = S.active;
   if (!a?.started || !location.hash.startsWith('#/run')) return;
+  if (a.phase === 'warmup') return tickRoutine(a.routine);
   const el = document.getElementById('elapsed');
   if (el) el.textContent = fmtSecs(Math.floor((Date.now() - new Date(a.startedAt)) / 1000));
   if (a.phase === 'rest') {
@@ -815,12 +1141,16 @@ function tick() {
     if (left <= 0) { beep(); a.phase = 'work'; persist(); render(); }
   }
   if (a.phase === 'work' && a.holdStart) {
-    const secs = Math.floor((Date.now() - a.holdStart) / 1000);
+    const now = Date.now();
     const hc = document.getElementById('hold-count');
-    if (hc) hc.innerHTML = `${secs}<small>s</small>`;
+    if (now < a.holdStart) { if (hc) hc.innerHTML = `<small>Prepárate</small>${Math.ceil((a.holdStart - now) / 1000)}`; return; }
+    if (!ui.startBeeped) { ui.startBeeped = true; beep(1); }
+    const secs = Math.floor((now - a.holdStart) / 1000);
     const steps = C.buildSteps(a.session);
     const st = steps[a.step];
-    if (!ui.beeped && secs >= a.session.blocks[st.b].targets[st.s]) { ui.beeped = true; beep(); }
+    const target = a.session.blocks[st.b].targets[st.s];
+    if (hc) { hc.innerHTML = `${secs}<small>s</small>`; hc.parentElement.style.setProperty('--p', Math.min(1, secs / target)); }
+    if (!ui.beeped && secs >= target) { ui.beeped = true; beep(); }
   }
 }
 setInterval(tick, 250);
