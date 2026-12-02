@@ -1,0 +1,70 @@
+// Persistencia local. Todo vive en este dispositivo.
+const KEY = 'calistenia-coach-v1';
+
+export const defaultState = () => ({
+  version: 1,
+  profile: null,
+  levels: { push: 0, pull: 0, legs: 0, core: 0, dips: 0, handstand: 0 },
+  progress: {},   // sesiones consecutivas cumpliendo el checkpoint por track
+  struggle: {},   // sesiones muy por debajo del objetivo por track
+  levelUps: 0,
+  workouts: [],
+  tests: [],
+  body: [],
+  xp: 0,
+  achievements: {},
+  active: null,
+  lastTemplate: null,
+  settings: { reminders: false, reminderHour: 19 },
+});
+
+export function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const d = defaultState();
+      const s = JSON.parse(raw);
+      return { ...d, ...s, levels: { ...d.levels, ...s.levels }, settings: { ...d.settings, ...s.settings } };
+    }
+  } catch (e) { console.error(e); }
+  return defaultState();
+}
+
+export function save(state) {
+  localStorage.setItem(KEY, JSON.stringify(state));
+  syncMeta(state);
+}
+
+// El service worker no puede leer localStorage: le dejamos un resumen en Cache Storage
+async function syncMeta(state) {
+  if (!('caches' in window)) return;
+  try {
+    const training = state.workouts.filter(w => w.kind === 'training');
+    const meta = {
+      name: state.profile?.name || '',
+      tone: state.profile?.tone || 'duro',
+      trainingDays: state.profile?.trainingDays || [],
+      lastWorkout: training.length ? training[training.length - 1].date : null,
+      reminders: state.settings.reminders,
+      reminderHour: state.settings.reminderHour,
+    };
+    const c = await caches.open('cc-meta');
+    await c.put(new URL('__meta.json', location.href).href, new Response(JSON.stringify(meta), { headers: { 'Content-Type': 'application/json' } }));
+  } catch { /* sin caché disponible */ }
+}
+
+export function exportData(state) {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `calistenia-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export function parseImport(text) {
+  const s = JSON.parse(text);
+  if (!s || typeof s !== 'object' || !Array.isArray(s.workouts) || !s.levels) throw new Error('Archivo no válido');
+  const d = defaultState();
+  return { ...d, ...s, levels: { ...d.levels, ...s.levels }, settings: { ...d.settings, ...s.settings } };
+}
