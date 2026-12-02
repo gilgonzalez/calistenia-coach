@@ -79,14 +79,43 @@ export function tipOfDay() {
 }
 
 // ---------- Voz ----------
+// Bruno es un gorila: buscamos una voz masculina en español y la hacemos más grave.
+const MALE = ['jorge', 'diego', 'juan', 'carlos', 'pablo', 'enrique', 'miguel', 'alvaro', 'andres', 'antonio', 'raul', 'sergio', 'rocko', 'eddy', 'reed', 'grandpa', 'male', 'hombre', 'masculin', 'es-es-x-eed', 'es-es-x-eef', 'es-us-x-esd', 'es-us-x-esf'];
+const FEMALE = ['monica', 'paulina', 'marisol', 'lucia', 'helena', 'laura', 'elvira', 'esperanza', 'sabina', 'isabela', 'francisca', 'soledad', 'angelica', 'female', 'mujer', 'grandma', 'flo', 'sandy', 'shelley'];
+const plain = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const prefs = { name: null, pitch: 0.75, rate: 0.95 };
+export const configureVoice = p => { Object.assign(prefs, p || {}); voice = null; };
+
+export function spanishVoices() {
+  if (typeof speechSynthesis === 'undefined') return [];
+  return speechSynthesis.getVoices().filter(v => v.lang?.toLowerCase().startsWith('es'));
+}
+const score = v => {
+  const n = plain(`${v.name} ${v.voiceURI}`);
+  let s = 0;
+  if (MALE.some(m => n.includes(m))) s += 10;
+  if (FEMALE.some(f => n.includes(f))) s -= 10;
+  if (n.includes('jorge')) s += 3; // la voz masculina de España más común en iPhone/Mac
+  if (v.lang === 'es-ES' || v.lang === 'es_ES') s += 2;
+  if (v.localService) s += 1;
+  return s;
+};
+export function recommendedVoice() {
+  const vs = spanishVoices();
+  return vs.length ? [...vs].sort((a, b) => score(b) - score(a))[0] : null;
+}
+export const isMaleVoice = v => v && score(v) >= 10;
+
 let voice = null;
 function pickVoice() {
   if (voice || typeof speechSynthesis === 'undefined') return voice;
-  const vs = speechSynthesis.getVoices();
-  voice = vs.find(v => v.lang === 'es-ES') || vs.find(v => v.lang?.startsWith('es')) || null;
+  const vs = spanishVoices();
+  voice = (prefs.name && vs.find(v => v.name === prefs.name)) || recommendedVoice();
   return voice;
 }
-if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = () => { voice = null; pickVoice(); };
+const voiceListeners = new Set();
+export const onVoices = fn => voiceListeners.add(fn);
+if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = () => { voice = null; pickVoice(); voiceListeners.forEach(f => f()); };
 
 export function say(text, enabled = true) {
   if (!enabled || typeof speechSynthesis === 'undefined' || !text) return;
@@ -95,8 +124,10 @@ export function say(text, enabled = true) {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'es-ES';
     const v = pickVoice();
-    if (v) u.voice = v;
-    u.rate = 1.05;
+    if (v) { u.voice = v; u.lang = v.lang; }
+    // Si la voz no es claramente masculina, la bajamos un poco más
+    u.pitch = Math.max(0.1, prefs.pitch - (v && !isMaleVoice(v) ? 0.1 : 0));
+    u.rate = prefs.rate;
     // Bruno mueve la boca mientras habla
     const talking = on => typeof document !== 'undefined' && document.body.classList.toggle('bruno-talking', on);
     u.onstart = () => talking(true);

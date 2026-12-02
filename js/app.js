@@ -36,6 +36,9 @@ const lastAnalysis = exId => [...(S.analyses || [])].reverse().find(a => a.exId 
 // ---------- Utilidades de UI ----------
 
 const voiceOn = () => S.settings.voice !== false;
+const pitchLabel = p => (p <= 0.6 ? 'muy grave' : p <= 0.85 ? 'grave' : p <= 1.05 ? 'normal' : 'agudo');
+const applyVoice = () => T.configureVoice({ name: S.settings.voiceName || null, pitch: S.settings.voicePitch ?? 0.75, rate: S.settings.voiceRate ?? 0.95 });
+applyVoice();
 // Habla una sola vez por clave (evita repetir en cada re-render)
 function speak(key, text) {
   if (ui.spoken === key) return;
@@ -633,7 +636,21 @@ function vProfile() {
       <label class="toggle"><input type="checkbox" data-a-change="voice" ${voiceOn() ? 'checked' : ''}><span>🔊 Voz del coach durante el entreno<br><span class="small muted">Anuncia ejercicios, series y cuentas atrás para que no tengas que mirar el móvil.</span></span></label>
     </section>
     <section class="card">
-      <b>📣 ${CH.COACH_NAME} · memoria e IA</b>
+      <b>📣 ${CH.COACH_NAME} · voz, memoria e IA</b>
+      ${(() => {
+        const vs = T.spanishVoices();
+        if (!vs.length) return '<p class="small muted">Tu navegador no tiene voces en español instaladas. En el móvil, búscalas en Ajustes › Accesibilidad › Contenido leído (iPhone) o Ajustes › Texto a voz (Android).</p>';
+        const rec = T.recommendedVoice();
+        const cur = S.settings.voiceName || rec?.name;
+        return `<label class="field">Voz de ${CH.COACH_NAME}
+          <select data-a-change="voice-name">${vs.map(v => `<option value="${esc(v.name)}" ${v.name === cur ? 'selected' : ''}>${esc(v.name)} · ${esc(v.lang)}${v.name === rec?.name ? ' (recomendada)' : ''}${T.isMaleVoice(v) ? ' ♂' : ''}</option>`).join('')}</select></label>
+          <label class="field">Tono: <span id="pitch-val">${pitchLabel(S.settings.voicePitch ?? 0.75)}</span>
+            <input type="range" min="0.4" max="1.2" step="0.05" value="${S.settings.voicePitch ?? 0.75}" data-a-change="voice-pitch" id="pitch-in"></label>
+          <label class="field">Velocidad
+            <input type="range" min="0.75" max="1.2" step="0.05" value="${S.settings.voiceRate ?? 0.95}" data-a-change="voice-rate"></label>
+          <button class="btn ghost small" data-a="voice-test">🔊 Probar la voz</button>
+          ${T.isMaleVoice(vs.find(v => v.name === cur)) ? '' : '<p class="small muted">No encuentro una voz masculina en tu móvil, así que bajo el tono de la que hay. Para una voz más de gorila, instala una voz masculina en español (p. ej. «Jorge» en iPhone: Ajustes › Accesibilidad › Contenido leído › Voces › Español).</p>'}`;
+      })()}
       ${(() => {
         const info = CH.llmInfo();
         const model = CH.MODELS.find(m => m.id === S.settings.llm);
@@ -1386,6 +1403,7 @@ const actions = {
   'r-exit': () => { ui.routine = null; go('home'); },
   'an-run': () => runAnalysis(),
   'bz-open': () => openBruno(),
+  'voice-test': () => T.say(`¡Vamos, ${S.profile.name}! Soy Bruno. Una serie más, que tú puedes.`, true),
   'bz-close': () => closeBruno(),
   'bz-view': el => { bz.view = el.dataset.v; renderBruno(); },
   'bz-ctx': el => ctxAnswer(el.dataset.k, el.dataset.v),
@@ -1578,6 +1596,12 @@ $app.addEventListener('change', async e => {
   } else if (t.dataset.aChange === 'voice') {
     S.settings.voice = t.checked; persist();
     if (t.checked) T.say('Voz activada');
+  } else if (t.dataset.aChange === 'voice-name') {
+    S.settings.voiceName = t.value; persist(); applyVoice(); T.say('Soy Bruno. Así sueno ahora.', true);
+  } else if (t.dataset.aChange === 'voice-pitch') {
+    S.settings.voicePitch = +t.value; persist(); applyVoice(); T.say('¡Vamos, una serie más!', true);
+  } else if (t.dataset.aChange === 'voice-rate') {
+    S.settings.voiceRate = +t.value; persist(); applyVoice(); T.say('¡Vamos, una serie más!', true);
   } else if (t.dataset.aChange === 'hour') {
     S.settings.reminderHour = +t.value; persist();
   } else if (t.id === 'import' && t.files[0]) {
@@ -1657,6 +1681,8 @@ if (S.profile) {
   if (fresh.length) { S.xp += fresh.length * 50; persist(); }
 }
 render();
+// Las voces del sistema llegan tarde: al cargarse, refrescar el selector del perfil
+T.onVoices(() => { if (location.hash.startsWith('#/profile')) rerender(); });
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(err => console.warn('SW', err));
