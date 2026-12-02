@@ -1,13 +1,17 @@
 import {
   TRACKS, TRACK_ORDER, ACHIEVEMENTS, TIER_LABEL, RPE_OPTIONS, MOBILITY, TEST_FIELDS, PAIN_ZONES,
-  EQUIP_LABEL, WEEKDAYS, RANKS, COOLDOWN, YT,
+  EQUIP_LABEL, WEEKDAYS, RANKS, COOLDOWN, YT, GOALS,
 } from './data.js';
 import * as P from './pose.js';
+import * as T from './trainer.js';
+import * as CH from './chat.js';
+import { mascot, moodFor } from './mascot.js';
+import * as M from './memory.js';
 import * as C from './coach.js';
 import { load, save, exportData, parseImport, defaultState } from './store.js';
 
 let S = load();
-const ui = { ck: null, summary: null, testResult: null, test: {}, ob: null, cur: null, curKey: null, beeped: false, confirm: null, routine: null, an: null };
+const ui = { ck: null, summary: null, testResult: null, test: {}, ob: null, cur: null, curKey: null, beeped: false, confirm: null, routine: null, an: null, editing: null, spoken: null, chatBusy: false, rec: null };
 const $app = document.getElementById('app');
 const persist = () => save(S);
 
@@ -30,6 +34,53 @@ const itemDur = it => `${it.secs ? `${it.secs} s` : it.reps ? `${it.reps} reps` 
 const lastAnalysis = exId => [...(S.analyses || [])].reverse().find(a => a.exId === exId);
 
 // ---------- Utilidades de UI ----------
+
+const voiceOn = () => S.settings.voice !== false;
+// Habla una sola vez por clave (evita repetir en cada re-render)
+function speak(key, text) {
+  if (ui.spoken === key) return;
+  ui.spoken = key;
+  T.say(text, voiceOn());
+}
+
+function toast(html) {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = html;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('in'));
+  setTimeout(() => { el.classList.remove('in'); setTimeout(() => el.remove(), 400); }, 3800);
+}
+const announce = fresh => fresh.forEach((a, i) => setTimeout(() => toast(`<span class="medal-ic sm ${a.tier}">${a.icon}</span><div><b>¡Medalla nueva!</b><div class="small">${esc(a.name)}</div></div>`), i * 600));
+
+function confetti() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const cv = document.createElement('canvas');
+  cv.className = 'confetti';
+  document.body.appendChild(cv);
+  const dpr = devicePixelRatio || 1;
+  cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const cols = ['#ff7a1a', '#ffb36b', '#3ccf7a', '#ffcf3d', '#f2f3f5', '#4da3ff'];
+  const ps = Array.from({ length: 140 }, () => ({
+    x: innerWidth / 2 + (Math.random() - 0.5) * 80, y: innerHeight * 0.35,
+    vx: (Math.random() - 0.5) * 12, vy: -Math.random() * 13 - 4, r: Math.random() * 6 + 3,
+    c: cols[Math.floor(Math.random() * cols.length)], a: Math.random() * 6, va: (Math.random() - 0.5) * 0.3,
+  }));
+  const t0 = performance.now();
+  const frame = t => {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    for (const p of ps) {
+      p.vy += 0.35; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.a += p.va;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.fillStyle = p.c; ctx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); ctx.restore();
+    }
+    if (t - t0 < 3000) requestAnimationFrame(frame); else cv.remove();
+  };
+  requestAnimationFrame(frame);
+}
+
+const prevTxt = b => b.prev ? `${b.prev.logs.join(' · ')}${b.type === 'time' ? ' s' : ''}` : null;
 
 function beep(times = 2) {
   try {
@@ -95,6 +146,7 @@ const nav = active => `
   </nav>`;
 
 const page = (body, active) => `<main class="page">${body}</main>${active ? nav(active) : ''}`;
+const REST_LINES = ['Respira hondo por la nariz. La siguiente serie es la que cuenta.', 'Un sorbo de agua y sacude los brazos.', 'Visualiza la técnica perfecta antes de empezar.', 'Afloja hombros y cuello. Tensión solo donde toca.', 'Lo estás haciendo bien. Mantén la calidad.', 'Piensa en la bajada lenta: ahí está la fuerza.', 'Concéntrate. Nada de móvil, que te estoy viendo.'];
 
 function seg(key, val, options, group = 'ck') {
   return `<div class="seg">${options.map(([v, l]) => `<button class="${val === v ? 'on' : ''}" data-a="set" data-g="${group}" data-k="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
@@ -109,7 +161,7 @@ function vOnboarding() {
     <div class="hero">
       <div class="hero-icon">🤸</div>
       <h1>Tu coach de calistenia</h1>
-      <p>Desde cero hasta el muscle-up. Te voy a evaluar, a planificar cada sesión según cómo llegues ese día, a medir tu progreso y a echarte la bronca cuando hagas falta.</p>
+      <p>Desde cero hasta el muscle-up: evaluación, sesiones que se adaptan a cómo llegas cada día, corrección de técnica y broncas cuando hagan falta. Y cuando necesites a tu entrenador en persona, pulsa el silbato 📣.</p>
       <ul class="bullets">
         <li>🧭 Progresiones por niveles con checkpoints</li>
         <li>🩺 Check-in diario que readapta la sesión</li>
@@ -135,6 +187,9 @@ function vOnboarding() {
     <label class="toggle"><input type="checkbox" id="ob-bar" ${d.equip.bar ? 'checked' : ''}><span>Tengo barra de dominadas</span></label>
     <label class="toggle"><input type="checkbox" id="ob-dips" ${d.equip.dips ? 'checked' : ''}><span>Tengo paralelas o dos sillas robustas</span></label>
     <p class="muted small">Sin barra se puede empezar, pero para progresar en tirón acabarás necesitándola (una de puerta vale).</p>
+    <h3>¿Cuál es tu gran objetivo?</h3>
+    <p class="muted small">Lo entrenaremos primero en todas las sesiones y te diré cuánto te falta.</p>
+    ${goalPicker(d.goal || 'general', 'ob')}
     <h3>¿Cómo quieres que te hable?</h3>
     ${seg('tone', d.tone, [['duro', '🔥 Sin piedad'], ['suave', '🤝 Firme pero amable']], 'ob')}
     <button class="btn primary big" data-a="ob-next">Siguiente</button>`);
@@ -168,6 +223,10 @@ function vHome() {
     return `<div class="wd ${cls} ${k === C.dayKey() ? 'today' : ''}"><span>${WEEKDAYS[d.getDay()][0]}</span><i>${done ? '✓' : mob ? '~' : planned && past ? '✗' : planned ? '•' : ''}</i></div>`;
   }).join('');
   const last = C.training(S).slice(-1)[0];
+  const cyc = C.cycleInfo(S);
+  const gi = T.goalInfo(S);
+  const review = T.weeklyReview(S);
+  const tip = T.tipOfDay();
 
   let cta;
   if (S.active?.started) cta = `<button class="btn primary big" data-a="resume">▶ Continuar entreno en curso</button>`;
@@ -181,12 +240,26 @@ function vHome() {
       <div><div class="muted small">${today.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>Hola, ${esc(p.name)}</h1></div>
       <div class="rank-pill" title="${rank.name}">${rank.icon} ${rank.name}</div>
     </header>
+    ${S.tests.length ? `<div class="cycle-chip" title="${esc(cyc.desc)}">${cyc.icon} Semana ${cyc.week} de 4 · <b>${cyc.name}</b></div>` : ''}
     <section class="coach ${msg.level}">
-      <div class="coach-head"><span class="coach-av">🧑‍🏫</span><b>Tu coach</b></div>
+      <div class="coach-head"><span class="coach-av">📣</span><b>Tu coach</b></div>
       <p>${esc(msg.text)}</p>
       ${msg.extra.map(e => `<p class="coach-extra">• ${esc(e)}</p>`).join('')}
     </section>
     ${cta}
+    ${review ? `<section class="card review ${review.level}">
+      <div class="row between"><b>📋 Revisión de tu semana</b><span class="muted small">${review.done}/${review.target} sesiones</span></div>
+      <div class="stats mini"><div><b>${review.reps}</b><span>reps</span></div><div><b>${review.minutes}</b><span>min</span></div><div><b>${review.prs}</b><span>récords</span></div><div><b>${review.ups.length}</b><span>niveles</span></div></div>
+      <p>${esc(review.verdict)}</p><p class="small accent">👉 ${esc(review.focus)}</p>
+      <button class="btn ghost small" data-a="review-ok">Entendido</button>
+    </section>` : ''}
+    ${gi ? (gi.general ? '' : `<section class="card goal" data-a="go" data-r="progress">
+      <div class="row between"><b>${gi.goal.icon} Objetivo: ${esc(gi.goal.name)}</b><span class="chev">›</span></div>
+      ${gi.done ? '<p class="small ok-txt">¡Conseguido! Elige un nuevo objetivo en tu perfil.</p>' : `
+      <div class="bar"><i style="width:${Math.round(gi.pct * 100)}%"></i></div>
+      <div class="muted small">Ahora: ${esc(gi.current)} → meta: ${esc(gi.target)}</div>
+      <div class="small">Faltan <b>${gi.remaining}</b> ${gi.remaining === 1 ? 'checkpoint' : 'checkpoints'} · estimado <b>~${gi.etaWeeks} semanas</b> (${gi.eta.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })})${gi.adherence < 0.9 ? ' <span class="warn-txt">si entrenas todos tus días, antes</span>' : ''}</div>`}
+    </section>`) : `<section class="card goal" data-a="go" data-r="profile"><b>🎯 Elige un objetivo</b><div class="muted small">Primera dominada, pino, pistol… Te haré una hoja de ruta.</div></section>`}
     <section class="card">
       <div class="row between"><b>Esta semana</b><span class="muted small">🔥 ${streak} ${streak === 1 ? 'semana' : 'semanas'} cumplidas seguidas</span></div>
       <div class="week">${week}</div>
@@ -196,6 +269,7 @@ function vHome() {
       <div class="bar"><i style="width:${Math.round(rank.pct * 100)}%"></i></div>
     </section>
     ${S.tests.length ? `<section class="card row between" data-a="go" data-r="test"><div><b>📏 Próxima evaluación</b><div class="muted small">${td.due ? '¡Pendiente!' : `en ${-td.days} días`}</div></div><span class="chev">›</span></section>` : ''}
+    <section class="card tip"><span>${tip.icon}</span><div><b>Consejo del coach</b><p class="small">${esc(tip.text)}</p></div></section>
     ${last ? `<section class="card row between" data-a="go" data-r="workout/${last.id}"><div><b>Último entreno</b><div class="muted small">${fmtDate(last.date)} · ${C.modeInfo(last.mode).emoji} ${C.modeInfo(last.mode).label} · ${last.duration} min · +${last.xp} XP</div></div><span class="chev">›</span></section>` : ''}
   `, 'home');
 }
@@ -237,6 +311,7 @@ function blockCard(b, i) {
       <div class="muted small">${t ? `${t.icon} ${t.name} · ` : ''}${targetTxt(b)} · descanso ${b.rest}s</div>
       ${b.tempo ? `<div class="small accent">Tempo: ${esc(b.tempo)}</div>` : ''}
       ${b.isAlt ? `<div class="small muted">Variante sin ${EQUIP_LABEL[b.needs]}</div>` : ''}
+      ${b.prev ? `<div class="small prev">↩︎ Última vez: ${prevTxt(b)}${b.pr ? ` · récord ${b.pr}${unit(b)}` : ''}</div>` : ''}
       ${howTo(b, b.exId)}
     </div>
   </div>`;
@@ -247,8 +322,14 @@ function vPreview() {
   if (!a) { go('home'); return ''; }
   const s = a.session;
   const m = C.modeInfo(s.mode, C.analyzeHistory(S).daysSince);
+  const rd = T.readiness(s.checkin);
+  const mins = Math.round(s.blocks.reduce((a, b) => a + b.targets.length * ((b.type === 'time' ? Math.max(...b.targets) : Math.max(...b.targets) * 3) + b.rest), 0) / 60 + s.warmup.length * 0.8);
   return page(`
     <header class="top"><button class="back" data-a="go" data-r="checkin">‹</button><h2>Tu sesión de hoy</h2></header>
+    <section class="ready">
+      <div class="ring sm" style="--p:${rd.score / 100}"><div class="big-count">${rd.score}</div></div>
+      <div><b>Disposición: ${rd.label}</b><div class="small muted">${s.blocks.length} ejercicios · ~${mins} min${s.cycle && S.tests.length ? ` · ${s.cycle.icon} semana ${s.cycle.week}: ${s.cycle.name.toLowerCase()}` : ''}</div></div>
+    </section>
     <section class="mode-card mode-${s.mode}">
       <div class="mode-emoji">${m.emoji}</div>
       <div><b>${m.label}</b>${s.format !== 'normal' ? ` <span class="tag">${s.format === 'superset' ? 'Superseries' : 'Pirámide'}</span>` : ''}<p class="small">${esc(m.desc)}</p></div>
@@ -275,10 +356,11 @@ function vRun() {
   const s = a.session;
   const steps = C.buildSteps(s);
   const elapsed = `<span id="elapsed">${fmtSecs(Math.floor((Date.now() - new Date(a.startedAt)) / 1000))}</span>`;
-  const head = `<header class="run-top"><button class="back" data-a="pause">‹</button><div class="grow"><div class="bar thin"><i style="width:${Math.round((a.step / steps.length) * 100)}%"></i></div></div>${elapsed}</header>`;
+  const head = `<header class="run-top"><button class="back" data-a="pause">‹</button><div class="grow"><div class="bar thin"><i style="width:${Math.round((a.step / steps.length) * 100)}%"></i></div></div>${elapsed}<button class="icon-btn" data-a="voice-toggle" title="Voz del coach">${voiceOn() ? '🔊' : '🔇'}</button></header>`;
 
   if (a.phase === 'warmup') {
     if (!a.routine) a.routine = newRoutine(s.warmup, 'warmup');
+    speakRoutineItem(a.routine);
     return page(`${head}${routineBody(a.routine, '🔥 Calentamiento', 'Nunca te lo saltes: prepara articulaciones y sistema nervioso.')}
       <button class="btn ghost" data-a="warm-done">Saltar calentamiento</button>`);
   }
@@ -287,7 +369,12 @@ function vRun() {
   const b = s.blocks[st.b];
   const t = b.track ? TRACKS[b.track] : null;
   const key = `${a.step}`;
-  if (ui.curKey !== key) { ui.curKey = key; ui.cur = b.logs[st.s] ?? b.targets[st.s]; ui.beeped = false; }
+  if (ui.curKey !== key) { ui.curKey = key; ui.cur = b.logs[st.s] ?? b.targets[st.s]; ui.beeped = false; ui.editing = null; }
+  if (a.phase === 'work') {
+    const tg = b.targets[st.s];
+    const pv = b.prev?.logs?.[st.s];
+    speak('w' + key, `${st.s === 0 ? b.name + '. ' : ''}Serie ${st.s + 1} de ${b.targets.length}. ${tg} ${b.type === 'time' ? 'segundos' : 'repeticiones'}${b.side ? ' por lado' : ''}.${st.s === 0 && pv ? ` La última vez hiciste ${pv}.` : ''}`);
+  }
 
   const tech = `<details class="tech"><summary>📋 Técnica y errores</summary>
     ${b.desc ? `<p>${esc(b.desc)}</p>` : ''}
@@ -299,7 +386,10 @@ function vRun() {
   const exHead = `<div class="ex-head">
       <div class="muted small">${t ? `${t.icon} ${t.name} · nivel ${b.level + 1}` : '➕ Complemento'}${b.tag ? ` · <span class="accent">${esc(b.tag)}</span>` : ''}</div>
       <h2>${esc(b.name)}</h2>
-      <div class="set-dots">${b.targets.map((tg, i) => `<span class="${b.logs[i] != null ? (b.logs[i] >= tg ? 'hit' : 'miss') : i === st.s ? 'cur' : ''}">${b.logs[i] != null ? b.logs[i] : tg}</span>`).join('')}</div>
+      <div class="set-dots">${b.targets.map((tg, i) => b.logs[i] != null && a.phase === 'work'
+        ? `<button class="${b.logs[i] >= tg ? 'hit' : 'miss'} ${ui.editing === i ? 'cur' : ''}" data-a="edit-set" data-i="${i}" title="Corregir">${b.logs[i]}</button>`
+        : `<span class="${b.logs[i] != null ? (b.logs[i] >= tg ? 'hit' : 'miss') : i === st.s ? 'cur' : ''}">${b.logs[i] != null ? b.logs[i] : tg}</span>`).join('')}</div>
+      ${b.prev ? `<div class="small prev center">↩︎ Última vez: ${prevTxt(b)}${b.pr ? ` · 🏆 récord ${b.pr}${unit(b)}` : ''}</div>` : ''}
       ${b.tempo ? `<div class="tempo">⏳ ${esc(b.tempo)}</div>` : ''}
       ${b.desc ? `<p class="ex-desc">${esc(b.desc)}</p>` : ''}
       <div class="row center">${ytLink(b, b.exId)}${P.ANALYSIS[b.exId] ? `<a class="yt" href="#/analyze/${b.exId}">📹 Analizar mi técnica</a>` : ''}</div>
@@ -318,11 +408,20 @@ function vRun() {
         <div class="muted">Descanso</div>
         <div class="big-count" id="rest-count">${Math.max(0, Math.ceil((a.restEnd - Date.now()) / 1000))}</div>
         <div class="row center"><button class="btn ghost" data-a="rest-add">+15 s</button><button class="btn primary" data-a="rest-skip">Ya estoy</button></div>
+        <p class="cue">${esc(REST_LINES[a.step % REST_LINES.length])}</p>
         ${nb ? `<div class="card next"><div class="muted small">Siguiente</div><b>${esc(nb.name)}</b><div class="small">Serie ${nst.s + 1} de ${nb.targets.length} · objetivo ${nb.targets[nst.s]}${unit(nb)}${nb.side ? ' por lado' : ''}</div>${nb.cues[0] ? `<div class="small accent">💡 ${esc(nb.cues[0])}</div>` : ''}</div>` : ''}
       </div>`);
   }
 
   // Fase de trabajo
+  if (ui.editing != null) {
+    return page(`${head}${exHead}<div class="reps">
+      <div class="muted">Corrigiendo la serie ${ui.editing + 1}</div>
+      <div class="stepper big"><button data-a="adj" data-d="-1">−</button><span>${ui.cur}</span><button data-a="adj" data-d="1">+</button></div>
+      <button class="btn primary big" data-a="save-edit">Guardar corrección</button>
+      <button class="btn ghost" data-a="cancel-edit">Cancelar</button>
+    </div>`);
+  }
   const target = b.targets[st.s];
   const sideTxt = b.side ? ' por lado' : '';
   let input;
@@ -393,6 +492,7 @@ function vSummary() {
       <div><b>${r.totals.secs}</b><span>seg. tensión</span></div>
     </div>
     ${r.rankUp ? `<section class="card celebrate"><b>${r.rankUp.icon} ¡Nuevo rango: ${r.rankUp.name}!</b></section>` : ''}
+    ${r.prs?.map(x => `<section class="card celebrate pr"><b>🏆 Récord personal · ${esc(x.name)}</b><p class="small">${x.prev}${x.unit} → <b>${x.best}${x.unit}</b></p></section>`).join('') || ''}
     ${r.levelUps.map(l => `<section class="card celebrate"><b>🚩 Checkpoint superado · ${TRACKS[l.track].name}</b><p class="small">${esc(l.from)} → <b>${esc(l.to)}</b></p></section>`).join('')}
     ${r.achievements.map(a => `<section class="card medal-new ${a.tier}"><span class="medal-ic">${a.icon}</span><div><b>Medalla: ${esc(a.name)}</b><div class="small muted">${esc(a.desc)}</div></div></section>`).join('')}
     ${r.regressions.map(t => `<section class="card warn"><b>⚠️ ${TRACKS[t].name}: llevas 3 sesiones muy por debajo del objetivo.</b><p class="small">Bajar un nivel y dominarlo te hará llegar antes. Puedes hacerlo en Progreso.</p></section>`).join('')}
@@ -409,6 +509,9 @@ function vProgress() {
   return page(`
     <header class="top"><h1>Progreso</h1></header>
     <p class="muted">Cada progresión tiene checkpoints: cumple el objetivo completo en <b>2 sesiones</b> (sin ir al fallo) y subes de nivel.</p>
+    ${(() => { const gi = T.goalInfo(S); if (!gi || gi.general) return ''; return `<section class="card goal"><b>${gi.goal.icon} Hoja de ruta: ${esc(gi.goal.name)}</b>
+      <ol class="ladder">${TRACKS[gi.goal.track].levels.slice(0, gi.goal.level + 1).map((l, i) => `<li class="${i < gi.cur ? 'done' : i === gi.cur ? 'now' : ''}">${i < gi.cur ? '✓' : i === gi.cur ? '▶' : i === gi.goal.level ? '🏁' : '○'} ${esc(C.exerciseFor(S, gi.goal.track, i).name)}</li>`).join('')}</ol>
+      ${gi.done ? '<p class="ok-txt">¡Objetivo conseguido!</p>' : `<p class="small">Estimado: <b>~${gi.etaWeeks} semanas</b>. El ritmo se recalcula con cada checkpoint que superas.</p>`}</section>`; })()}
     ${TRACK_ORDER.map(t => {
       const tr = TRACKS[t];
       const lv = S.levels[t];
@@ -523,8 +626,23 @@ function vProfile() {
       <b>🧰 Material</b>
       <label class="toggle"><input type="checkbox" data-eq="bar" ${p.equip.bar ? 'checked' : ''}><span>Barra de dominadas</span></label>
       <label class="toggle"><input type="checkbox" data-eq="dips" ${p.equip.dips ? 'checked' : ''}><span>Paralelas / sillas robustas</span></label>
+      <b>🎯 Objetivo principal</b>
+      ${goalPicker(p.goal || 'general', 'prof')}
       <b>🗣️ Tono del coach</b>
       ${seg('tone', p.tone, [['duro', '🔥 Sin piedad'], ['suave', '🤝 Firme pero amable']], 'prof')}
+      <label class="toggle"><input type="checkbox" data-a-change="voice" ${voiceOn() ? 'checked' : ''}><span>🔊 Voz del coach durante el entreno<br><span class="small muted">Anuncia ejercicios, series y cuentas atrás para que no tengas que mirar el móvil.</span></span></label>
+    </section>
+    <section class="card">
+      <b>📣 ${CH.COACH_NAME} · memoria e IA</b>
+      ${(() => {
+        const info = CH.llmInfo();
+        const model = CH.MODELS.find(m => m.id === S.settings.llm);
+        if (info.state === 'unsupported') return '<p class="small muted">Este navegador no soporta IA local (WebGPU). Bruno responde con su motor de entrenador.</p>';
+        if (!model) return `<p class="small muted">Sin IA instalada: Bruno responde al instante con tus datos. Instálala desde el chat para conversar libremente.</p><button class="btn ghost small" data-a="bz-open">📣 Llamar a ${CH.COACH_NAME}</button>`;
+        return `<p class="small">Modelo: <b>${model.label}</b> (${model.size}) · ${info.state === 'ready' ? '🟢 activo' : info.state === 'loading' ? '🟡 cargando' : S.settings.llmReady ? 'descargado' : 'pendiente de descarga'}</p>
+          <button class="btn ghost small" data-a="llm-delete">Borrar IA del móvil</button>`;
+      })()}
+      <div class="row"><button class="btn ghost small" data-a="chat-clear">Borrar conversación</button><button class="btn ghost small" data-a="bz-reset-mem">${ui.confirm === 'mem' ? '¿Seguro? Toca otra vez' : 'Borrar su memoria'}</button></div>
     </section>
     <section class="card">
       <b>🔔 Recordatorios</b>
@@ -622,9 +740,20 @@ function routineBody(R, title, intro) {
     ${R.items[R.idx + 1] ? `<p class="muted small center">Después: ${esc(R.items[R.idx + 1].name)}</p>` : ''}`;
 }
 
+function speakRoutineItem(R) {
+  const it = R.items[R.idx];
+  if (!it) return;
+  speak(`r${R.kind}${R.idx}-${R.set}-${R.side}`, `${R.set === 1 && R.side === 1 ? it.name + '. ' : ''}${it.side ? (R.side === 1 ? 'Lado izquierdo. ' : 'Lado derecho. ') : ''}${it.secs ? it.secs + ' segundos.' : it.reps + ' repeticiones.'}`);
+}
+
+function goalPicker(val, group) {
+  return `<div class="goals">${GOALS.map(g => `<button class="${val === g.id ? 'on' : ''}" data-a="goal" data-g="${group}" data-v="${g.id}"><span>${g.icon}</span>${esc(g.name)}</button>`).join('')}</div>`;
+}
+
 function vRoutine() {
   const R = ui.routine;
   if (!R) { go('home'); return ''; }
+  speakRoutineItem(R);
   keepAwake(true);
   const t = R.kind === 'cooldown' ? ['🧊 Vuelta a la calma', 'Respira profundo y relaja en cada estiramiento.'] : ['🧘 Movilidad', 'Sin forzar: busca tensión agradable, nunca dolor.'];
   return page(`<header class="run-top"><button class="back" data-a="r-exit">‹</button><div class="grow"></div></header>${routineBody(R, ...t)}`);
@@ -646,11 +775,14 @@ function routineAdvance(R) {
 function routineDone(R) {
   if (R.kind === 'warmup') { S.active.phase = 'work'; persist(); render(); return; }
   ui.routine = null;
+  let fresh = [];
   if (R.kind === 'mobility') {
-    const fresh = C.logMobility(S);
+    fresh = C.logMobility(S);
     S.xp += fresh.length * 50;
   }
   persist(); keepAwake(false); go('home');
+  toast(R.kind === 'mobility' ? '🧘 Movilidad completada · <b>+30 XP</b>' : '🧊 Vuelta a la calma completada. Buen trabajo.');
+  announce(fresh);
 }
 
 // ---------- Técnica (análisis de vídeo) ----------
@@ -826,6 +958,7 @@ async function runAnalysis() {
     S.xp += 20 + fresh.length * 50;
     persist();
     rerender();
+    announce(fresh);
   } catch (e) {
     console.error(e);
     an.status = 'error';
@@ -835,23 +968,343 @@ async function runAnalysis() {
   }
 }
 
+// ---------- Bruno: panel global, oculto hasta que lo llamas con el silbato ----------
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const bz = { open: false, view: 'chat' };
+
+function screenCtx() {
+  const [name, arg] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
+  const a = S.active;
+  if (name === 'run' && a?.started) {
+    if (a.phase === 'warmup') return { kind: 'warmup' };
+    const st = C.buildSteps(a.session)[a.step];
+    const b = st && a.session.blocks[st.b];
+    if (b) return { kind: a.phase === 'rest' ? 'rest' : 'set', b, st };
+  }
+  if (name === 'analyze' && ui.an?.res && !ui.an.res.failed) return { kind: 'analysis', ex: exById(arg) };
+  if (name === 'preview' && a && !a.started) return { kind: 'preview' };
+  if (name === 'summary' && ui.summary) return { kind: 'summary' };
+  if (name === 'checkin') return { kind: 'checkin' };
+  if (name === 'routine' && ui.routine) return { kind: 'routine' };
+  return { kind: 'general' };
+}
+
+function ctxChips(ctx) {
+  if (ctx.kind === 'set' || ctx.kind === 'rest') {
+    const c = [['📋 ¿Cómo se hace?', 'how'], ['😤 Es muy fácil', 'easy'], ['🥵 No puedo más', 'hard'], ['🩹 Me duele', 'pain'], ['🔥 Dame caña', 'push']];
+    if (ctx.kind === 'rest') c.splice(1, 0, ['⏱️ +30 s de descanso', 'rest']);
+    return c;
+  }
+  if (ctx.kind === 'analysis') return [['📹 Explícame el análisis', 'analysis'], ['¿Cómo lo corrijo?', 'analysis']];
+  if (ctx.kind === 'preview') return [['¿Por qué esta sesión?', 'why'], ['¿Cuánto voy a tardar?', 'time']];
+  if (ctx.kind === 'summary') return [['¿Qué tal lo he hecho?', 'summary'], ['¿Qué mejoro la próxima vez?', 'summary']];
+  if (ctx.kind === 'checkin') return [['¿Qué marco si estoy cansado?', 'checkin'], ['¿Y si me duele algo?', 'checkin']];
+  return CH.SUGGESTIONS.map(q => [q, 'ask']);
+}
+
+const bzPush = (msg) => { S.chat = S.chat || []; S.chat.push({ t: Date.now(), ...msg }); S.chat = S.chat.slice(-80); };
+
+function openBruno() {
+  if (!S.profile) return;
+  const m = M.mem(S);
+  const ctx = screenCtx();
+  const first = !S.chat?.length;
+  m.talks = (m.talks || 0) + 1;
+  bz.open = true; bz.view = 'chat';
+  const n = S.profile.name;
+  if (first) bzPush({ role: 'bruno', mood: 'proud', text: `¡Por fin nos vemos, ${n}! Soy ${CH.COACH_NAME}, tu entrenador. Me quedaré escondido hasta que me llames con el silbato. Cuanto más me cuentes, mejor te conoceré: recuerdo todo lo que me dices y aprendo de cada entreno para ajustar tu plan.` });
+  if (ctx.kind === 'set' || ctx.kind === 'rest') {
+    const { b, st } = ctx;
+    bzPush({ role: 'bruno', mood: 'happy', text: ctx.kind === 'rest' ? `Descansa, que lo estás haciendo bien. Lo siguiente es ${b.name.toLowerCase()}, serie ${st.s + 1} de ${b.targets.length}. ¿Qué necesitas?` : `Aquí estoy. Estás con ${b.name.toLowerCase()}, serie ${st.s + 1} de ${b.targets.length}, objetivo ${b.targets[st.s]}${b.type === 'time' ? ' s' : ''}. ¿Te ayudo?` });
+  } else if (ctx.kind === 'warmup') {
+    bzPush({ role: 'bruno', mood: 'serious', text: 'Calentamiento a conciencia, ¿eh? Es tu seguro contra lesiones. Si no sabes hacer algún ejercicio, toca «¿Cómo se hace?» en la tarjeta o pregúntame.' });
+  } else if (ctx.kind === 'analysis') {
+    bzPush({ role: 'bruno', mood: 'thinking', text: `He visto tu vídeo de ${ctx.ex?.name.toLowerCase() || 'técnica'}. ¿Te lo explico?` });
+  } else if (ctx.kind === 'summary') {
+    bzPush({ role: 'bruno', mood: ui.summary.levelUps.length || ui.summary.perfect ? 'proud' : 'happy', text: ui.summary.verdict });
+  } else if (ctx.kind === 'preview') {
+    bzPush({ role: 'bruno', mood: 'happy', text: 'Esta es la sesión que te he preparado para hoy. Pregúntame lo que quieras antes de empezar.' });
+  } else if (m.lastOpen !== C.dayKey() || first) {
+    const cm = C.coachMessage(S);
+    if (!first) bzPush({ role: 'bruno', mood: moodFor(cm.level), text: `${cm.text}${cm.extra.length ? ' ' + cm.extra.join(' ') : ''}` });
+    const f = M.dailyFocus(S);
+    bzPush({ role: 'bruno', mood: 'thinking', text: `${f.icon} Foco de hoy: ${f.title}. ${f.why} ${f.how}` });
+    const j = M.journey(S);
+    if (j.days > 0 && j.days % 7 === 0 && j.workouts) bzPush({ role: 'bruno', mood: 'proud', text: `Llevamos ${j.days} días juntos: ${j.workouts} entrenos y ${j.ups} niveles superados.${j.bits.length ? ` Desde el principio: ${j.bits.join(', ')}.` : ''} Mira de dónde vienes.` });
+    const fu = M.dueFollowup(S);
+    const q = !fu && M.nextQuestion(S);
+    if (fu) bzPush({ role: 'bruno', mood: 'worried', text: `Por cierto, hace unos días me dijiste que te molestaba ${M.ZONE_ART[fu.zone]}. ¿Qué tal va?`, quick: { type: 'f', id: fu.id, options: ['Mejor', 'Igual', 'Peor'] } });
+    else if (q) bzPush({ role: 'bruno', mood: 'happy', text: `Pregunta del día para conocerte mejor: ${q.q}`, quick: { type: 'q', id: q.id, options: q.options } });
+  } else {
+    bzPush({ role: 'bruno', mood: 'happy', text: pick(['¿Qué necesitas?', `Dime, ${n}.`, 'Aquí estoy. ¿Qué pasa?']) });
+  }
+  m.lastOpen = C.dayKey();
+  persist();
+  renderBruno();
+  const last = S.chat[S.chat.length - 1];
+  T.say(last.text, voiceOn());
+  if (S.settings.llm && CH.llmInfo().state === 'idle') CH.loadLLM(S.settings.llm);
+}
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+
+function closeBruno() { bz.open = false; speechSynthesis?.cancel(); ui.rec?.stop(); renderBruno(); }
+
+function llmCard() {
+  const info = CH.llmInfo();
+  if (info.state === 'ready') return '';
+  if (info.state === 'unsupported') return '';
+  if (info.state === 'loading') return `<div class="card llm"><b>🧠 ${S.settings.llmReady ? 'Despertando' : 'Descargando'} mi cerebro IA…</b>
+    <div class="bar"><i id="llm-bar" style="width:${Math.round(info.progress * 100)}%"></i></div><div class="small muted" id="llm-text">${esc(info.text).slice(0, 110)}</div></div>`;
+  if (info.state === 'error') return `<div class="card llm"><b>🧠 No se pudo cargar la IA</b><p class="small warn-txt">${esc(info.err)}</p><button class="btn ghost small" data-a="llm-retry">Reintentar</button> <button class="btn ghost small" data-a="llm-delete">Quitar</button></div>`;
+  if (S.settings.llm) return '';
+  return `<details class="card llm"><summary>🧠 Actívame el cerebro IA para charlar de cualquier cosa</summary>
+    <p class="small muted">Ya respondo al instante con tus datos y mi memoria. Con la IA podemos hablar libremente. Se descarga <b>una vez</b> y funciona <b>dentro de tu móvil, sin internet y sin enviar nada a ningún servidor</b>.</p>
+    ${CH.MODELS.map(m => `<button class="model-btn" data-a="llm-install" data-m="${m.id}"><b>${m.label}</b> <span class="muted small">· ${m.size}</span><span class="small muted">${m.desc}</span></button>`).join('')}
+  </details>`;
+}
+
+function chatMsg(m, i) {
+  if (m.role === 'user') return `<div class="msg me"><div class="bubble-me">${esc(m.text)}</div></div>`;
+  return `<div class="msg bruno"><div class="bubble" ${m.pending ? 'id="msg-pending"' : ''}>
+    ${m.pending && !m.text ? '<span class="typing"><i></i><i></i><i></i></span>' : `<span class="msg-text">${esc(m.text)}</span>`}
+    ${m.learned?.length ? `<div class="learned">🧠 Me lo apunto: ${esc(m.learned.join('; '))}</div>` : ''}
+    ${m.quick && !m.answered ? `<div class="quick">${m.quick.options.map(o => `<button data-a="bz-quick" data-i="${i}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>` : ''}
+    ${m.action ? (m.action.go ? `<button class="btn primary small" data-a="bz-go" data-r="${m.action.go}">${esc(m.action.label)}</button>` : `<button class="btn primary small" data-a="${m.action.a}">${esc(m.action.label)}</button>`) : ''}
+    ${m.link ? `<a class="yt" href="${m.link.href}" target="_blank" rel="noopener">${esc(m.link.label)}</a>` : ''}
+    ${!m.pending ? `<button class="say-btn" data-a="chat-say" data-i="${i}" aria-label="Escuchar">🔊</button>` : ''}
+  </div></div>`;
+}
+
+function memoryView() {
+  const fs = M.facts(S).filter(f => f.key !== 'none');
+  const ins = M.insights(S);
+  const f = M.dailyFocus(S);
+  const j = M.journey(S);
+  const fus = M.mem(S).followups;
+  const catIcon = { pain: '🩹', life: '🏠', sleep: '😴', schedule: '⏰', pref: '❤️', diet: '🥗', goal: '🎯', note: '📝', motivation: '🔥' };
+  return `<div class="bz-scroll">
+    <div class="stats mini"><div><b>${j.days}</b><span>días juntos</span></div><div><b>${j.workouts}</b><span>entrenos</span></div><div><b>${j.ups}</b><span>niveles</span></div><div><b>${M.mem(S).talks || 0}</b><span>charlas</span></div></div>
+    ${j.bits.length ? `<p class="small">📈 Desde que empezamos: ${esc(j.bits.join(', '))}.</p>` : ''}
+    <section class="card focus"><b>${f.icon} Foco de hoy: ${esc(f.title)}</b><p class="small muted">${esc(f.why)}</p><p class="small">👉 ${esc(f.how)}</p></section>
+    <h3>Lo que me has contado</h3>
+    ${fs.length ? fs.map(x => `<div class="mem-item"><span>${catIcon[x.cat] || '•'}</span><div class="grow">${esc(x.text)}${x.count > 1 ? ` <span class="muted small">×${x.count}</span>` : ''}${x.active === false ? ' <span class="muted small">(resuelto)</span>' : ''}<div class="muted small">${new Date(x.updated || x.date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}</div></div><button class="mem-x" data-a="bz-forget" data-id="${x.id}" aria-label="Olvidar">✕</button></div>`).join('')
+      : '<p class="small muted">Aún nada. Cuéntame cosas: tus horarios, lesiones, qué te gusta y qué odias… o escribe «Recuerda que…» y lo guardo tal cual.</p>'}
+    <h3>Lo que he aprendido de tus entrenos</h3>
+    ${ins.length ? ins.map(i => `<div class="mem-item"><span>${i.icon}</span><div class="grow small">${esc(i.text)}</div></div>`).join('') : '<p class="small muted">Necesito unos cuantos entrenos y check-ins más para ver patrones.</p>'}
+    ${fus.length ? `<h3>Pendiente de preguntarte</h3>${fus.map(x => `<div class="mem-item"><span>🩹</span><div class="grow small">Cómo va tu ${M.ZONE_NAMES[x.zone]} (${new Date(x.due + 'T12:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })})</div></div>`).join('')}` : ''}
+    <p class="small muted">Todo esto vive solo en tu móvil. Puedes borrar cualquier recuerdo con la ✕.</p>
+  </div>`;
+}
+
+function renderBruno() {
+  const root = document.getElementById('bz');
+  document.body.classList.toggle('bz-open', bz.open);
+  root.classList.toggle('open', bz.open);
+  updateFab();
+  const sheet = document.getElementById('bz-sheet');
+  if (!bz.open) { setTimeout(() => { if (!bz.open) sheet.innerHTML = ''; }, 350); return; }
+  const prevVal = document.getElementById('chat-in')?.value || '';
+  const ctx = screenCtx();
+  const msgs = S.chat || [];
+  const lastB = [...msgs].reverse().find(m => m.role === 'bruno');
+  const info = CH.llmInfo();
+  const status = info.state === 'ready' ? '🟢 IA activa · recuerdo todo' : info.state === 'loading' ? '🟡 Cargando IA…' : '🧠 Recuerdo todo lo que me cuentas';
+  sheet.innerHTML = `
+    <div class="bz-grab"></div>
+    <div class="bz-top">
+      ${mascot(ui.chatBusy ? 'thinking' : lastB?.mood || 'happy', { size: 70, action: 'bruno-say-last' })}
+      <div class="grow"><b>${CH.COACH_NAME}</b><div class="small muted">${status}</div>
+        <div class="bz-tabs"><button class="${bz.view === 'chat' ? 'on' : ''}" data-a="bz-view" data-v="chat">💬 Charla</button><button class="${bz.view === 'memory' ? 'on' : ''}" data-a="bz-view" data-v="memory">🧠 Lo que sé de ti</button></div></div>
+      <div class="bz-btns"><button class="icon-btn" data-a="voice-toggle" title="Voz">${voiceOn() ? '🔊' : '🔇'}</button><button class="icon-btn" data-a="bz-close" aria-label="Cerrar">✕</button></div>
+    </div>
+    ${bz.view === 'memory' ? memoryView() : `
+    <div class="bz-scroll" id="chat-log">${llmCard()}<div class="chat-log">${msgs.map((m, i) => chatMsg(m, i)).join('')}</div></div>
+    <div class="chips sugg">${ctxChips(ctx).map(([l, k]) => `<button data-a="bz-ctx" data-k="${k}" data-v="${esc(l)}">${esc(l)}</button>`).join('')}</div>
+    <form class="chat-bar" id="chat-form">
+      ${SR ? `<button type="button" class="mic ${ui.rec ? 'rec' : ''}" data-a="mic" aria-label="Hablar">🎙️</button>` : ''}
+      <input id="chat-in" autocomplete="off" placeholder="${ui.rec ? 'Te escucho…' : `Cuéntale a ${CH.COACH_NAME}…`}" ${ui.chatBusy ? 'disabled' : ''}>
+      <button class="send" type="submit" ${ui.chatBusy ? 'disabled' : ''} aria-label="Enviar">➤</button>
+    </form>`}`;
+  const inp = document.getElementById('chat-in');
+  if (inp) inp.value = prevVal;
+  document.getElementById('chat-form')?.addEventListener('submit', e => { e.preventDefault(); const v = inp.value; inp.value = ''; sendChat(v); });
+  scrollChat();
+}
+
+const scrollChat = () => requestAnimationFrame(() => { const el = document.getElementById('chat-log'); if (el) el.scrollTop = el.scrollHeight; });
+
+function updateFab() {
+  const fab = document.getElementById('bz-fab');
+  if (!fab) return;
+  fab.classList.toggle('hidden', !S.profile || bz.open);
+  const pending = S.profile && (M.dueFollowup(S) || M.nextQuestion(S) || M.mem(S).lastOpen !== C.dayKey());
+  fab.classList.toggle('pending', !!pending);
+}
+
+async function brunoReply(compute, userText) {
+  if (userText) bzPush({ role: 'user', text: userText });
+  ui.chatBusy = true;
+  const reply = { role: 'bruno', text: '', mood: 'thinking', pending: true, t: Date.now() };
+  S.chat.push(reply);
+  renderBruno();
+  try {
+    const r = await compute(reply);
+    if (r) Object.assign(reply, r);
+  } catch (e) {
+    console.error(e);
+    Object.assign(reply, { text: 'Uf, me he quedado en blanco. Inténtalo otra vez.', mood: 'worried' });
+  }
+  reply.pending = false;
+  ui.chatBusy = false;
+  S.chat = S.chat.slice(-80);
+  persist();
+  renderBruno();
+  T.say(reply.text, voiceOn());
+}
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+function sendChat(text) {
+  text = text.trim();
+  if (!text || ui.chatBusy) return;
+  const learned = M.learnFromMessage(S, text);
+  brunoReply(async reply => {
+    const rule = CH.ruleReply(S, text);
+    if (rule) { await wait(400 + Math.min(800, rule.text.length * 3)); return { ...rule, learned }; }
+    if (CH.llmState() === 'ready') {
+      const hist = S.chat.filter(m => !m.pending).slice(-8);
+      const out = await CH.llmReply(S, hist, partial => { const el = document.getElementById('msg-pending'); if (el) { el.innerHTML = `<span class="msg-text">${esc(partial)}</span>`; scrollChat(); } });
+      return { text: out || 'Se me ha cruzado un cable. Pregúntamelo de otra forma.', mood: CH.moodOf(out), learned };
+    }
+    await wait(450);
+    if (learned.length) return { text: pick(['Entendido.', 'Tomo nota.', 'Vale, me lo quedo.']) + ' Lo tendré en cuenta para tus próximas sesiones.', mood: 'happy', learned };
+    return { ...CH.fallback(S, CH.llmState()), learned };
+  }, text);
+}
+
+// Respuestas a los botones de contexto (sabe en qué pantalla estás)
+function ctxAnswer(k, label) {
+  const ctx = screenCtx();
+  const a = S.active;
+  if (k === 'ask') return sendChat(label);
+  brunoReply(async () => {
+    await wait(350);
+    if ((ctx.kind === 'set' || ctx.kind === 'rest') && a) {
+      const { b, st } = ctx;
+      const blk = a.session.blocks[st.b];
+      const u = blk.type === 'time' ? 5 : 2;
+      if (k === 'how') return CH.howToReply({ ...b, id: b.exId });
+      if (k === 'easy') {
+        blk.targets = blk.targets.map((t, i) => (i >= st.s && blk.logs[i] == null ? t + u : t));
+        ui.curKey = null; persist(); render();
+        return { mood: 'proud', text: `¡Eso quería oír! Subo ${u}${blk.type === 'time' ? ' s' : ' repeticiones'} a las series que te quedan de ${b.name.toLowerCase()}. Apunta lo que hagas de verdad: si sigues sobrado, el checkpoint llega antes.` };
+      }
+      if (k === 'hard') {
+        blk.targets = blk.targets.map((t, i) => (i >= st.s && blk.logs[i] == null ? Math.max(1, t - u) : t));
+        if (a.phase === 'rest') a.restEnd += 30000;
+        ui.curKey = null; persist(); render();
+        return { mood: 'serious', text: `Vale, bajo ${u}${blk.type === 'time' ? ' s' : ' repeticiones'} en lo que queda${a.phase === 'rest' ? ' y te doy 30 s más de descanso' : ''}. Pero que cada repetición sea perfecta: hoy ganamos calidad. Y no es rendirse: es ser listo.` };
+      }
+      if (k === 'rest') { a.restEnd += 30000; persist(); return { mood: 'happy', text: 'Hecho: 30 segundos más. Respira hondo y sacude los brazos.' }; }
+      if (k === 'push') {
+        const why = M.fact(S, 'motivation', 'why')?.value;
+        return { mood: 'angry', text: pick([`¡Venga, ${S.profile.name}! Esta serie es la que te separa de los que lo dejan.`, 'El cuerpo dice basta mucho antes que tú. Una más. Y otra.', '¡Aprieta glúteos, aprieta abdomen y a por ella!']) + (why ? ` Acuérdate: estás aquí para ${why.toLowerCase()}.` : '') };
+      }
+      if (k === 'pain') return { mood: 'worried', text: '¿Dónde te duele? Si es un dolor punzante, para ya.', quick: { type: 'z', id: 'zone', options: ['Muñeca', 'Hombro', 'Codo', 'Rodilla', 'Espalda'] } };
+    }
+    if (k === 'analysis' && ui.an?.res) {
+      const r = ui.an.res;
+      const bad = r.issues.filter(i => i.level !== 'good');
+      return bad.length
+        ? { mood: 'thinking', text: `Nota: ${r.score}/100${r.repCount ? ` en ${r.repCount} repeticiones` : ''}. Lo más importante: ${bad[0].title.toLowerCase()}. ${bad[0].fix}${bad[1] ? ` Después: ${bad[1].title.toLowerCase()}. ${bad[1].fix}` : ''} Corrige una cosa cada vez.` }
+        : { mood: 'proud', text: `Un ${r.score}/100. Técnica sólida en lo que puedo medir. Graba otra vez cuando subas de nivel.` };
+    }
+    if (k === 'why' && a) return { mood: 'thinking', text: a.session.notes.map(n => n.text).join(' ') };
+    if (k === 'time' && a) { const mins = Math.round(a.session.blocks.reduce((t, b) => t + b.targets.length * ((b.type === 'time' ? Math.max(...b.targets) : Math.max(...b.targets) * 3) + b.rest), 0) / 60 + a.session.warmup.length * 0.8); return { mood: 'happy', text: `Unos ${mins} minutos con calentamiento. Si vas justo, dímelo en el check-in la próxima vez y te pongo superseries.` }; }
+    if (k === 'summary' && ui.summary) { const r = ui.summary; return { mood: r.perfect ? 'proud' : 'happy', text: `${r.verdict} ${r.corrections.slice(0, 2).map(c => c.text).join(' ')}` }; }
+    if (k === 'checkin') return { mood: 'thinking', text: 'Marca lo que sientes de verdad. Si estás cansado o has dormido mal, no te quito trabajo: cambio a tempo lento y técnica. Si te duele algo, márcalo y sustituyo los ejercicios que cargan esa zona. Mentirme solo te perjudica a ti.' };
+    return CH.fallback(S, CH.llmState());
+  }, label);
+}
+
+function quickAnswer(i, v) {
+  const msg = S.chat?.[i];
+  if (!msg?.quick || msg.answered) return;
+  msg.answered = v;
+  const q = msg.quick;
+  brunoReply(async () => {
+    await wait(350);
+    if (q.type === 'q') return { mood: 'happy', text: M.answerQuestion(S, q.id, v) || 'Apuntado.', learned: [] };
+    if (q.type === 'f') return { mood: v === 'Mejor' ? 'happy' : 'worried', text: M.answerFollowup(S, q.id, v) };
+    if (q.type === 'z') {
+      const z = { Muñeca: 'wrist', Hombro: 'shoulder', Codo: 'elbow', Rodilla: 'knee', Espalda: 'lower_back' }[v];
+      M.observeCheckin(S, { pain: [z] });
+      const ctx = screenCtx();
+      const loads = ctx.b?.joints?.includes(z);
+      return { mood: 'worried', text: `${loads ? `Este ejercicio carga ${M.ZONE_ART[z]}: sáltalo y seguimos con el resto.` : 'Este ejercicio no debería cargar mucho esa zona; si aun así duele, sáltalo.'} Lo apunto y en las próximas sesiones lo vigilaré. Si es dolor agudo, hinchazón o no mejora en unos días, fisioterapeuta.`, action: ctx.b ? { label: 'Saltar este ejercicio', a: 'bz-skip' } : null, learned: [`molestia de ${M.ZONE_NAMES[z]}`] };
+    }
+    return null;
+  }, v);
+}
+
+function toggleMic() {
+  if (!SR) return;
+  if (ui.rec) { ui.rec.stop(); return; }
+  const rec = new SR();
+  rec.lang = 'es-ES';
+  rec.interimResults = true;
+  rec.onresult = e => {
+    const txt = [...e.results].map(r => r[0].transcript).join('');
+    const inp = document.getElementById('chat-in');
+    if (inp) inp.value = txt;
+    if (e.results[e.results.length - 1].isFinal) { rec.stop(); if (inp) inp.value = ''; sendChat(txt); }
+  };
+  rec.onend = rec.onerror = () => { ui.rec = null; renderBruno(); };
+  ui.rec = rec;
+  speechSynthesis?.cancel();
+  rec.start();
+  renderBruno();
+}
+
+// Progreso de descarga de la IA sin re-renderizar todo
+CH.onLLM(info => {
+  const bar = document.getElementById('llm-bar'), txt = document.getElementById('llm-text');
+  if (info.state === 'loading' && bar) { bar.style.width = Math.round(info.progress * 100) + '%'; if (txt) txt.textContent = (info.text || '').slice(0, 110); return; }
+  if (info.state === 'ready' && !S.settings.llmReady) { S.settings.llmReady = true; persist(); toast(`🧠 ${CH.COACH_NAME} ya tiene su cerebro IA.`); }
+  if (bz.open) renderBruno();
+  if (location.hash.startsWith('#/profile')) rerender();
+});
+
+// Silbato global + panel (fuera de #app para que sobreviva a cualquier pantalla)
+document.body.insertAdjacentHTML('beforeend', `
+  <button id="bz-fab" class="hidden" data-a="bz-open" aria-label="Llamar a ${CH.COACH_NAME}">📣<i></i></button>
+  <div id="bz" class="bz"><div class="bz-backdrop" data-a="bz-close"></div><div class="bz-sheet" id="bz-sheet" role="dialog" aria-label="${CH.COACH_NAME}"></div></div>`);
+
 // ---------- Router ----------
 
 const VIEWS = {
   home: vHome, checkin: vCheckin, preview: vPreview, run: vRun, summary: vSummary, progress: vProgress, history: vHistory,
   workout: vWorkout, medals: vMedals, profile: vProfile, test: vTest, 'test-result': vTestResult, mobility: vMobility,
   routine: vRoutine, tech: vTech, analyze: vAnalyze,
+  chat: () => { setTimeout(() => { history.replaceState(null, '', '#/home'); render(); openBruno(); }); return ''; },
 };
 
 function render() {
   const [name, arg] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
   let html;
   if (!S.profile) html = vOnboarding();
-  else if (S.active?.started && name !== 'run' && name !== 'home' && !['progress', 'history', 'medals', 'profile', 'workout', 'tech', 'analyze'].includes(name)) { go('run'); return; }
+  else if (S.active?.started && name !== 'run' && name !== 'home' && !['progress', 'history', 'medals', 'profile', 'workout', 'tech', 'analyze', 'chat'].includes(name)) { go('run'); return; }
   else html = (VIEWS[name] || vHome)(arg);
   if (html) { $app.innerHTML = html; }
+  if (name === 'summary' && ui.summary && !ui.summary.celebrated) {
+    ui.summary.celebrated = true;
+    if (ui.summary.levelUps.length || ui.summary.prs?.length || ui.summary.rankUp || ui.summary.perfect) setTimeout(confetti, 250);
+    T.say(`Entreno terminado. ${ui.summary.verdict}`, voiceOn());
+  }
   if (name !== 'run' && name !== 'routine') keepAwake(false);
   if (name === 'analyze') setupOverlay();
+  updateFab();
   if (name === 'tech') document.getElementById('tech-other')?.addEventListener('change', e => { if (e.target.value) go('analyze/' + e.target.value); });
   window.scrollTo(0, 0);
 }
@@ -859,7 +1312,9 @@ function render() {
 // Re-render sin saltar arriba (para selecciones dentro de la misma vista)
 function rerender() {
   const y = window.scrollY;
+  document.body.classList.add('no-anim');
   render();
+  requestAnimationFrame(() => document.body.classList.remove('no-anim'));
   window.scrollTo(0, y);
 }
 
@@ -887,12 +1342,14 @@ const actions = {
   gen: () => {
     const w = parseFloat(document.getElementById('ck-weight')?.value);
     const ck = { ...ui.ck, weight: w > 0 ? w : null };
-    S.active = { session: C.buildSession(S, ck), started: false, step: 0, phase: 'warmup' };
+    M.observeCheckin(S, ck);
+    S.active = { session: M.applyMemory(S, C.buildSession(S, ck)), started: false, step: 0, phase: 'warmup' };
     persist();
     go('preview');
   },
   discard: () => { S.active = null; persist(); go('home'); },
   begin: () => {
+    T.say('Vamos allá. Empezamos con el calentamiento.', voiceOn());
     Object.assign(S.active, { started: true, startedAt: new Date().toISOString(), step: 0, phase: 'warmup', warm: {} });
     persist();
     go('run');
@@ -928,6 +1385,35 @@ const actions = {
   },
   'r-exit': () => { ui.routine = null; go('home'); },
   'an-run': () => runAnalysis(),
+  'bz-open': () => openBruno(),
+  'bz-close': () => closeBruno(),
+  'bz-view': el => { bz.view = el.dataset.v; renderBruno(); },
+  'bz-ctx': el => ctxAnswer(el.dataset.k, el.dataset.v),
+  'bz-quick': el => quickAnswer(+el.dataset.i, el.dataset.v),
+  'bz-forget': el => { M.forget(S, el.dataset.id); persist(); renderBruno(); },
+  'bz-go': el => { closeBruno(); go(el.dataset.r); },
+  'bz-skip': () => { closeBruno(); actions['skip-block'](); },
+  'bz-reset-mem': () => {
+    if (ui.confirm !== 'mem') { ui.confirm = 'mem'; rerender(); return; }
+    ui.confirm = null; S.bruno = null; M.mem(S); persist(); toast('🧠 Memoria de Bruno borrada.'); rerender();
+  },
+  'bruno-say-last': () => { const m = [...(S.chat || [])].reverse().find(x => x.role === 'bruno' && x.text); if (m) T.say(m.text, true); },
+  'chat-say': el => { const m = S.chat?.[+el.dataset.i]; if (m) T.say(m.text, true); },
+  mic: () => toggleMic(),
+  'llm-install': el => { S.settings.llm = el.dataset.m; S.settings.llmReady = false; persist(); navigator.storage?.persist?.(); CH.loadLLM(el.dataset.m); renderBruno(); },
+  'llm-retry': () => { CH.loadLLM(S.settings.llm); renderBruno(); },
+  'llm-delete': async () => { const id = S.settings.llm; S.settings.llm = null; S.settings.llmReady = false; persist(); if (id) await CH.deleteLLM(id); toast('🧠 IA eliminada del móvil.'); rerender(); },
+  'chat-clear': () => { S.chat = []; persist(); toast('Conversación borrada.'); rerender(); },
+  goal: el => {
+    if (el.dataset.g === 'ob') ui.ob.d.goal = el.dataset.v;
+    else { S.profile.goal = el.dataset.v; persist(); toast('🎯 Objetivo actualizado. Lo verás en cada sesión.'); }
+    rerender();
+  },
+  'review-ok': () => { S.lastReview = T.weeklyReview(S)?.week; persist(); rerender(); },
+  'voice-toggle': () => { S.settings.voice = !voiceOn(); persist(); if (voiceOn()) T.say('Voz activada'); else speechSynthesis?.cancel(); if (bz.open) renderBruno(); else rerender(); },
+  'edit-set': el => { const a = S.active; const st = C.buildSteps(a.session)[a.step]; ui.editing = +el.dataset.i; ui.cur = a.session.blocks[st.b].logs[ui.editing]; rerender(); },
+  'save-edit': () => { const a = S.active; const st = C.buildSteps(a.session)[a.step]; a.session.blocks[st.b].logs[ui.editing] = ui.cur; ui.editing = null; ui.curKey = null; persist(); rerender(); },
+  'cancel-edit': () => { ui.editing = null; ui.curKey = null; rerender(); },
   'an-seek': el => {
     const v = document.getElementById('an-video');
     if (!v) return;
@@ -1005,6 +1491,7 @@ const actions = {
     const fresh = C.checkAchievements(S);
     S.xp += fresh.length * 50;
     persist(); rerender();
+    toast(`⚖️ Peso registrado: <b>${v} kg</b>`); announce(fresh);
   },
   export: () => exportData(S),
   reset: () => {
@@ -1044,7 +1531,7 @@ const actions = {
     const d = ui.ob.d;
     S.profile = {
       name: d.name, age: +d.age || null, height: +d.height || null, tone: d.tone,
-      trainingDays: [...d.days].sort(), equip: d.equip, createdAt: new Date().toISOString(),
+      trainingDays: [...d.days].sort(), equip: d.equip, goal: d.goal || 'general', createdAt: new Date().toISOString(),
     };
     if (+d.weight > 0) S.body.push({ date: new Date().toISOString(), weight: +d.weight });
     ui.testResult = { ...C.applyTest(S, { ...ui.test }, true), initial: true };
@@ -1052,6 +1539,7 @@ const actions = {
     persist();
     navigator.storage?.persist?.();
     go('test-result');
+    setTimeout(() => toast('📣 Cuando necesites a tu entrenador, pulsa el silbato.'), 1200);
   },
 };
 
@@ -1059,7 +1547,7 @@ function readTestInputs() {
   document.querySelectorAll('[data-test]').forEach(i => { ui.test[i.dataset.test] = i.value === '' ? 0 : +i.value; });
 }
 
-$app.addEventListener('click', e => {
+document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]');
   if (!el || el.disabled) return;
   const fn = actions[el.dataset.a];
@@ -1087,6 +1575,9 @@ $app.addEventListener('change', async e => {
       if (!ok) { t.checked = false; return; }
     }
     S.settings.reminders = t.checked; persist();
+  } else if (t.dataset.aChange === 'voice') {
+    S.settings.voice = t.checked; persist();
+    if (t.checked) T.say('Voz activada');
   } else if (t.dataset.aChange === 'hour') {
     S.settings.reminderHour = +t.value; persist();
   } else if (t.id === 'import' && t.files[0]) {
@@ -1120,10 +1611,11 @@ function tickRoutine(R) {
     if (el) el.innerHTML = `<small>Prepárate</small>${Math.ceil((R.prepEnd - now) / 1000)}`;
     return;
   }
-  if (!R.startBeeped) { R.startBeeped = true; beep(1); }
+  if (!R.startBeeped) { R.startBeeped = true; beep(1); T.say('¡Ya!', voiceOn()); }
   const left = Math.max(0, Math.ceil((R.endAt - now) / 1000));
   if (el) el.innerHTML = `${left}<small>s</small>`;
   if (ring) ring.style.setProperty('--p', 1 - left / it.secs);
+  if (left === 3 && it.secs >= 15) speak('r3' + R.idx + R.set + R.side, 'Tres, dos, uno');
   if (now >= R.endAt) { beep(); routineAdvance(R); }
 }
 
@@ -1138,19 +1630,20 @@ function tick() {
     const left = Math.ceil((a.restEnd - Date.now()) / 1000);
     const rc = document.getElementById('rest-count');
     if (rc) rc.textContent = Math.max(0, left);
+    if (left === 10) speak('rest10-' + a.step, 'Diez segundos');
     if (left <= 0) { beep(); a.phase = 'work'; persist(); render(); }
   }
   if (a.phase === 'work' && a.holdStart) {
     const now = Date.now();
     const hc = document.getElementById('hold-count');
     if (now < a.holdStart) { if (hc) hc.innerHTML = `<small>Prepárate</small>${Math.ceil((a.holdStart - now) / 1000)}`; return; }
-    if (!ui.startBeeped) { ui.startBeeped = true; beep(1); }
+    if (!ui.startBeeped) { ui.startBeeped = true; beep(1); T.say('¡Ya!', voiceOn()); }
     const secs = Math.floor((now - a.holdStart) / 1000);
     const steps = C.buildSteps(a.session);
     const st = steps[a.step];
     const target = a.session.blocks[st.b].targets[st.s];
     if (hc) { hc.innerHTML = `${secs}<small>s</small>`; hc.parentElement.style.setProperty('--p', Math.min(1, secs / target)); }
-    if (!ui.beeped && secs >= target) { ui.beeped = true; beep(); }
+    if (!ui.beeped && secs >= target) { ui.beeped = true; beep(); T.say('¡Objetivo! Aguanta si puedes', voiceOn()); }
   }
 }
 setInterval(tick, 250);

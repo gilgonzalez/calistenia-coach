@@ -16,7 +16,7 @@ export const defaultState = () => ({
   achievements: {},
   active: null,
   lastTemplate: null,
-  settings: { reminders: false, reminderHour: 19 },
+  settings: { reminders: false, reminderHour: 19, voice: true },
 });
 
 export function load() {

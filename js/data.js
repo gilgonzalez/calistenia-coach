@@ -494,6 +494,9 @@ export const ACHIEVEMENTS = [
   { id: 'vid1', icon: '📹', tier: 'bronze', name: 'Bajo la lupa', desc: 'Analiza tu técnica en vídeo por primera vez.', check: s => s.analyses >= 1 },
   { id: 'vid10', icon: '🎬', tier: 'silver', name: 'Director de tu técnica', desc: '10 análisis de vídeo.', check: s => s.analyses >= 10 },
   { id: 'vid90', icon: '🎯', tier: 'gold', name: 'Técnica de manual', desc: 'Saca 90+ en un análisis de 5 o más repeticiones.', check: s => s.analysisTop },
+  { id: 'pr1', icon: '🏆', tier: 'bronze', name: 'Récord personal', desc: 'Bate tu primer récord personal.', check: s => s.prs >= 1 },
+  { id: 'pr10', icon: '🥇', tier: 'silver', name: 'Rompe-récords', desc: 'Bate 10 récords personales.', check: s => s.prs >= 10 },
+  { id: 'cycle', icon: '🔄', tier: 'silver', name: 'Ciclo completo', desc: 'Completa un ciclo de 4 semanas y su evaluación.', check: s => s.tests >= 2 },
   { id: 'body5', icon: '⚖️', tier: 'bronze', name: 'Báscula amiga', desc: 'Registra tu peso 5 veces.', check: s => s.bodyLogs >= 5 },
 ];
 
@@ -514,6 +517,49 @@ export const YT = {
   pw_hs: 'dolphin pose hold', ps_dips: 'ytw exercise prone', rec_u1: 'shoulder dislocates towel', rec_u3: 'thoracic rotation quadruped',
   fin_mc: 'mountain climbers', fin_plank: 'rkc plank', fin_wall: 'wall sit', ex_core: 'side plank', ex_lower: 'single leg glute bridge',
 };
+
+// Objetivos principales: el track objetivo se entrena primero en todas las sesiones
+export const GOALS = [
+  { id: 'general', icon: '💪', name: 'Fuerza y hábito general', track: null, level: null },
+  { id: 'pushup', icon: '🫸', name: 'Flexiones de verdad', track: 'push', level: 3 },
+  { id: 'pullup', icon: '🧗', name: 'Primera dominada', track: 'pull', level: 4 },
+  { id: 'dips', icon: '⬇️', name: 'Fondos en paralelas', track: 'dips', level: 4 },
+  { id: 'pistol', icon: '🦵', name: 'Pistol squat', track: 'legs', level: 7 },
+  { id: 'lsit', icon: '📐', name: 'L-sit', track: 'core', level: 7 },
+  { id: 'handstand', icon: '🤸', name: 'Pino libre', track: 'handstand', level: 6 },
+  { id: 'muscleup', icon: '👑', name: 'Muscle-up', track: 'pull', level: 8 },
+];
+
+// Fases del ciclo de 4 semanas (se reinicia con cada evaluación)
+export const PHASES = [
+  { name: 'Base', icon: '🧱', desc: 'Asentamos técnica y volumen en tu nivel actual.' },
+  { name: 'Carga', icon: '📈', desc: 'Subimos el volumen: una repetición más por serie.' },
+  { name: 'Intensificación', icon: '⚔️', desc: 'Semana fuerte: más intentos de checkpoint.' },
+  { name: 'Descarga', icon: '🌊', desc: 'Menos volumen para asimilar el trabajo de 3 semanas. Al final, evaluación.' },
+];
+
+export const TIPS = [
+  { icon: '🥩', text: 'Proteína: apunta a 1,6-2 g por kg de peso al día, repartida en 3-4 comidas. Sin materia prima no hay músculo.' },
+  { icon: '😴', text: 'El músculo se construye durmiendo. 7-9 horas valen más que cualquier suplemento.' },
+  { icon: '💧', text: 'Bebe agua antes de tener sed. Un 2% de deshidratación ya resta fuerza.' },
+  { icon: '🎯', text: 'Deja 1-2 repeticiones en reserva. El fallo constante frena el progreso más que acelerarlo.' },
+  { icon: '🐢', text: 'La bajada lenta (excéntrica) es donde más fuerza construyes. No la regales.' },
+  { icon: '🧠', text: 'La motivación va y viene; el hábito se queda. Entrena aunque no te apetezca: es cuando más cuenta.' },
+  { icon: '🚶', text: 'En días de descanso, camina 30-45 minutos. La recuperación activa reduce las agujetas.' },
+  { icon: '📹', text: 'Grábate una vez por semana. Lo que sientes que haces y lo que haces no siempre coincide.' },
+  { icon: '🍌', text: 'Come algo con hidratos 1-2 horas antes de entrenar si vas a hacer una sesión dura.' },
+  { icon: '🧊', text: 'Las agujetas no indican un buen entreno. Indican algo nuevo. No las persigas.' },
+  { icon: '🫁', text: 'Respira: suelta el aire en el esfuerzo y cógelo en la bajada. Aguantar la respiración en series largas agota.' },
+  { icon: '📏', text: 'Calidad antes que cantidad: 5 repeticiones perfectas valen más que 10 a medias.' },
+  { icon: '🧘', text: 'La movilidad de muñecas y hombros es tu seguro de vida en calistenia. Nunca te saltes el calentamiento.' },
+  { icon: '📅', text: 'La constancia gana a la intensidad: 3 sesiones semanales durante un año cambian tu cuerpo.' },
+  { icon: '🏋️', text: 'Progresar no siempre es más repeticiones: también es mejor técnica, más control o menos descanso.' },
+  { icon: '☕', text: 'Si tomas cafeína, que sea 30-60 min antes de entrenar y no después de las 16:00: no sacrifiques el sueño.' },
+  { icon: '🩹', text: 'Molestia que mejora al calentar: vigila. Dolor que empeora al moverte: para y consulta.' },
+  { icon: '🥦', text: 'Fruta y verdura en cada comida: los micronutrientes también recuperan.' },
+  { icon: '🎵', text: 'Música que te active en las series difíciles. Es un pequeño empujón que se nota.' },
+  { icon: '📓', text: 'Mira tu historial de vez en cuando. Tu yo de hace 2 meses no podía hacer lo que haces hoy.' },
+];
 
 export const TIER_LABEL = { bronze: 'Bronce', silver: 'Plata', gold: 'Oro' };
 

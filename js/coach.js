@@ -1,7 +1,7 @@
 // El cerebro del coach: adaptación de sesiones, progresión, logros, evaluaciones y broncas.
 import {
   TRACKS, TRACK_ORDER, TEMPLATES, PAIN_SWAP, RECOVERY, EXTRA, FINISHERS, WARMUP, COOLDOWN,
-  MODES, ACHIEVEMENTS, RANKS, MSG, PAIN_ZONES, WEEKDAYS_LONG,
+  MODES, ACHIEVEMENTS, RANKS, MSG, PAIN_ZONES, WEEKDAYS_LONG, GOALS, PHASES,
 } from './data.js';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
@@ -76,6 +76,16 @@ export function buildSession(state, ck) {
 
   let blocks = TEMPLATES[tpl].tracks.map(t => makeBlock(exerciseFor(state, t, lvl(t)), t, lvl(t)));
   notes.push({ icon: '🗂️', text: `Toca ${TEMPLATES[tpl].name}. Rotamos A → B → C para que cada patrón descanse 48 h.` });
+
+  // 0. Objetivo principal: se entrena primero y en todas las sesiones
+  const goal = GOALS.find(g => g.id === state.profile?.goal);
+  if (goal?.track && lvl(goal.track) < goal.level) {
+    const gi = blocks.findIndex(b => b.track === goal.track);
+    const gb = gi >= 0 ? blocks.splice(gi, 1)[0] : makeBlock(exerciseFor(state, goal.track, lvl(goal.track)), goal.track, lvl(goal.track));
+    gb.goal = true;
+    blocks.unshift(gb);
+    notes.push({ icon: '🎯', text: `Tu objetivo es ${goal.name.toLowerCase()}: ${TRACKS[goal.track].name.toLowerCase()} va primero en todas las sesiones, cuando estás más fresco.` });
+  }
 
   // 1. Molestias articulares: sustituir, no eliminar
   if (pains.length) {
@@ -154,6 +164,10 @@ export function buildSession(state, ck) {
   else if (h.avgRpe != null && h.avgRpe >= 9 && h.recentCount >= 3) mode = 'fatigue';
   else if (ck.energy >= 4 && ck.sleep >= 3 && maxSore <= 1 && !pains.length && h.count > 0) mode = 'attack';
 
+  const cyc = cycleInfo(state);
+  if (cyc.week === 3 && mode === 'standard' && ck.energy >= 3 && ck.sleep >= 3 && maxSore <= 1 && !pains.length && h.count > 0) mode = 'attack';
+  if (cyc.week === 4 && mode === 'attack') mode = 'standard';
+
   if (!h.count) notes.push({ icon: '🧪', text: 'Primera sesión: hoy establecemos la referencia. Cumple los objetivos con técnica limpia; a partir de aquí, cada sesión se ajusta a ti.' });
 
   const mains = blocks.filter(b => b.intent === 'main' || b.intent === 'extra');
@@ -210,6 +224,23 @@ export function buildSession(state, ck) {
     notes.push({ icon: '📈', text: `Tus últimas sesiones te han parecido fáciles (RPE medio ${h.avgRpe.toFixed(1)}). Subo el objetivo: +2 reps o +10 s por serie.` });
   }
 
+  // Ciclo de 4 semanas
+  if (cyc.week === 2 && (mode === 'standard' || mode === 'attack')) {
+    mains.filter(b => b.intent === 'main').forEach(b => { b.targets = b.targets.map(t => t + (b.type === 'reps' ? 1 : 5)); });
+    notes.push({ icon: '📈', text: 'Semana 2 del ciclo (carga): +1 repetición o +5 s por serie respecto a tu objetivo base. Sobrecarga progresiva.' });
+  } else if (cyc.week === 3) {
+    notes.push({ icon: '⚔️', text: 'Semana 3 del ciclo (intensificación): si llegas en buenas condiciones, intentamos el siguiente nivel.' });
+  } else if (cyc.week === 4 && mode !== 'reentry') {
+    mains.forEach(b => {
+      const t = Math.max(1, Math.ceil(b.baseTarget * 0.7));
+      b.targets = Array(Math.max(2, b.targets.length - 1)).fill(t);
+      b.counts = false;
+      b.tag = 'Descarga';
+    });
+    blocks = blocks.filter(b => b.intent !== 'finisher');
+    notes.push({ icon: '🌊', text: 'Semana de descarga: menos volumen y técnica perfecta. Es lo que hacen los profesionales para que el cuerpo asimile 3 semanas de trabajo y llegues fresco a la evaluación.' });
+  }
+
   // 4. Motivación baja → cambiar el formato, no el trabajo
   let format = 'normal';
   if (ck.motivation <= 2 && mode !== 'quality' && mode !== 'fatigue') {
@@ -243,6 +274,9 @@ export function buildSession(state, ck) {
     }
   }
 
+  // Referencias: lo que hiciste la última vez y tu récord
+  blocks.forEach(b => { b.prev = lastPerf(state, b.exId, b.name); b.pr = state.prs?.[b.exId]?.best ?? null; });
+
   // Calentamiento según lo que se va a cargar
   const tracks = new Set(blocks.map(b => b.track));
   const warmup = [...WARMUP.general];
@@ -253,7 +287,7 @@ export function buildSession(state, ck) {
 
   return {
     id: uid(), createdAt: new Date().toISOString(), template: tpl, templateName: TEMPLATES[tpl].name,
-    mode: mode, format, notes, warmup: ck.time <= 20 ? warmup.slice(0, 4) : warmup, blocks, cooldown: COOLDOWN, checkin: ck,
+    mode: mode, format, notes, cycle: cyc, warmup: ck.time <= 20 ? warmup.slice(0, 4) : warmup, blocks, cooldown: COOLDOWN, checkin: ck,
   };
 }
 
@@ -311,6 +345,7 @@ export function finishSession(state, session, startedAt) {
         if (state.progress[t] >= 2 && state.levels[t] < max) {
           const from = exerciseFor(state, t, state.levels[t]).name;
           state.levels[t]++;
+          (state.levelLog = state.levelLog || []).push({ date: now.toISOString(), track: t, to: state.levels[t] });
           state.progress[t] = 0;
           state.levelUps = (state.levelUps || 0) + 1;
           res.levelUps.push({ track: t, from, to: exerciseFor(state, t, state.levels[t]).name, level: state.levels[t] });
@@ -355,9 +390,25 @@ export function finishSession(state, session, startedAt) {
   const w = {
     id: session.id, date: now.toISOString(), kind: 'training', template: session.template, mode: session.mode, format: session.format,
     checkin: session.checkin, duration, sets, reps, secs, perfect: res.perfect, attemptsHit: res.attemptsHit,
-    blocks: session.blocks.map(b => ({ track: b.track, level: b.level, intent: b.intent, name: b.name, type: b.type, side: b.side, targets: b.targets, logs: b.logs, rpe: b.rpe, skipped: b.skipped, tag: b.tag })),
+    blocks: session.blocks.map(b => ({ exId: b.exId, track: b.track, level: b.level, intent: b.intent, name: b.name, type: b.type, side: b.side, targets: b.targets, logs: b.logs, rpe: b.rpe, skipped: b.skipped, tag: b.tag })),
     xp: 0,
   };
+  // Récords personales (mejor serie por ejercicio)
+  state.prs = state.prs || {};
+  res.prs = [];
+  for (const b of session.blocks) {
+    if (b.skipped || !b.exId || b.intent === 'recovery') continue;
+    const best = Math.max(0, ...b.logs.filter(v => v != null));
+    if (!best) continue;
+    const old = state.prs[b.exId];
+    if (!old || best > old.best) {
+      if (old) res.prs.push({ name: b.name, best, prev: old.best, unit: b.type === 'time' ? ' s' : ' reps' });
+      state.prs[b.exId] = { best, date: now.toISOString(), name: b.name, type: b.type };
+    }
+  }
+  res.xp += res.prs.length * 25;
+  w.prs = res.prs.length;
+  w.levelUps = res.levelUps.map(l => l.track);
   state.workouts.push(w);
   state.lastTemplate = session.template;
   if (session.checkin?.weight) state.body.push({ date: now.toISOString(), weight: session.checkin.weight });
@@ -380,6 +431,25 @@ function verdict(session, res) {
   if (session.mode === 'quality' || session.mode === 'fatigue') return 'Has entrenado aunque no estabas al 100%. Eso es lo que separa a los que llegan de los que lo intentan.';
   if (session.blocks.some(b => b.skipped)) return 'Sesión hecha, pero incompleta. La próxima, todo.';
   return 'Buen trabajo. Cada sesión suma, aunque no lo notes hoy.';
+}
+
+export function cycleInfo(state) {
+  const last = state.tests[state.tests.length - 1];
+  const d = last ? daysBetween(dayKey(last.date), dayKey()) : 0;
+  const week = Math.min(4, Math.floor(d / 7) + 1);
+  return { week, ...PHASES[week - 1], day: d };
+}
+
+export function lastPerf(state, exId, name) {
+  const ws = training(state);
+  for (let i = ws.length - 1; i >= 0; i--) {
+    const b = ws[i].blocks.find(x => !x.skipped && (x.exId ? x.exId === exId : x.name === name) && x.logs?.some(v => v > 0));
+    if (b) {
+      const logs = b.targets.map((_, j) => b.logs[j] ?? 0);
+      return { logs, total: logs.reduce((a, v) => a + v, 0), date: ws[i].date, type: b.type };
+    }
+  }
+  return null;
 }
 
 export function logMobility(state) {
@@ -422,6 +492,7 @@ export function computeStats(state) {
     attemptsHit: ws.reduce((a, w) => a + (w.attemptsHit || 0), 0),
     mobility: state.workouts.filter(w => w.kind === 'mobility').length,
     bodyLogs: state.body.length,
+    prs: ws.reduce((a, w) => a + (w.prs || 0), 0),
     analyses: (state.analyses || []).length,
     analysisTop: (state.analyses || []).some(a => a.score >= 90 && a.reps >= 5),
     bar: !!state.profile?.equip?.bar,
@@ -495,6 +566,7 @@ export function applyTest(state, results, initial = false) {
     else if (p[t] <= cur - 2) to = cur - 1;
     if (to !== cur || initial) {
       if (!initial) changes.push({ track: t, from: cur, to });
+      if (!initial && to > cur) (state.levelLog = state.levelLog || []).push({ date: new Date().toISOString(), track: t, to });
       state.levels[t] = to;
       state.progress[t] = 0;
       state.struggle[t] = 0;
