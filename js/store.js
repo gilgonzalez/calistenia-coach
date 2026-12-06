@@ -16,6 +16,7 @@ export const defaultState = () => ({
   achievements: {},
   active: null,
   lastTemplate: null,
+  program: null,  // programa por etapas (js/program.js)
   settings: { reminders: false, reminderHour: 19, voice: true },
 });
 

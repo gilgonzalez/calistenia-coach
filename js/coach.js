@@ -3,6 +3,7 @@ import {
   TRACKS, TRACK_ORDER, TEMPLATES, PAIN_SWAP, RECOVERY, EXTRA, FINISHERS, WARMUP, COOLDOWN,
   MODES, ACHIEVEMENTS, RANKS, MSG, PAIN_ZONES, WEEKDAYS_LONG, GOALS, PHASES,
 } from './data.js';
+import { sessionTracks, checkStage, stageInfo } from './program.js';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const dayKey = (d = new Date()) => {
@@ -74,8 +75,14 @@ export function buildSession(state, ck) {
   const sore = ck.soreness || {};
   const maxSore = Math.max(0, ...Object.values(sore));
 
-  let blocks = TEMPLATES[tpl].tracks.map(t => makeBlock(exerciseFor(state, t, lvl(t)), t, lvl(t)));
+  const progTracks = sessionTracks(state, tpl);
+  let blocks = (progTracks || TEMPLATES[tpl].tracks).map(t => makeBlock(exerciseFor(state, t, lvl(t)), t, lvl(t)));
   notes.push({ icon: '🗂️', text: `Toca ${TEMPLATES[tpl].name}. Rotamos A → B → C para que cada patrón descanse 48 h.` });
+  if (progTracks) {
+    const si = stageInfo(state);
+    const pend = si.goals.filter(g => !g.done && progTracks.includes(g.track)).map(g => g.target);
+    notes.push({ icon: '🗺️', text: `Etapa ${si.index + 1} de ${si.total} · ${si.stage.name}.${pend.length ? ` Hoy trabajas hacia: ${pend.join(', ')}.` : ' Consolida lo conseguido: las metas pendientes tocan otro día.'}` });
+  }
 
   // 0. Objetivo principal: se entrena primero y en todas las sesiones
   const goal = GOALS.find(g => g.id === state.profile?.goal);
@@ -382,6 +389,8 @@ export function finishSession(state, session, startedAt) {
     }
   }
 
+  res.stageUps = checkStage(state);
+  res.xp += res.stageUps.length * 150;
   if (perfect) { res.perfect = true; res.xp += 50; }
   res.corrections = res.corrections.slice(0, 6);
   if (!res.corrections.length) res.corrections.push({ icon: '✅', text: 'Sesión limpia: objetivos razonables, esfuerzo bien gestionado. Así se progresa.' });
