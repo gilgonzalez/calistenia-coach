@@ -5,8 +5,9 @@ import { TRACKS, TRACK_ORDER, TEMPLATES, WARMUP, COOLDOWN, MOBILITY, RECOVERY, E
 import * as C from './coach.js';
 import * as T from './trainer.js';
 import * as M from './memory.js';
+import { coachOf, coachName, coachHi, coachThanks } from './coaches.js';
 
-export const COACH_NAME = 'Bruno';
+export { coachName };
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ\s-]/g, ' ').replace(/\s+/g, ' ').trim();
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
@@ -158,7 +159,7 @@ function motivationReply(st) {
     `Los días sin ganas son los que más cuentan. Si hoy marcas "pocas ganas" en el check-in, te cambio el formato a pirámide para que sea más llevadero.`,
   ];
   const why = M.fact(st, 'motivation', 'why')?.value;
-  return { text: pick(duro(st) ? hard : soft) + (why ? ` Me dijiste que empezaste para ${why.toLowerCase()}. Eso no se consigue desde el sofá.` : '') + (h.count > 1 ? ` Ya llevas ${h.count} entrenos: no tires eso por la borda.` : ''), mood: duro(st) ? 'angry' : 'happy', action: { label: '💪 Vamos', go: 'checkin' } };
+  return { text: pick(duro(st) ? hard : soft) + (why ? ` Me dijiste que empezaste para ${why.toLowerCase()}. Eso no se consigue desde el sofá.` : '') + ` ${coachOf(st).push}` + (h.count > 1 ? ` Ya llevas ${h.count} entrenos: no tires eso por la borda.` : ''), mood: duro(st) ? 'angry' : 'happy', action: { label: '💪 Vamos', go: 'checkin' } };
 }
 
 // Operación, reposo o baja médica: nada de broncas, manda el médico
@@ -176,10 +177,10 @@ const RULES = [
   { re: /(operad|me opere|operarme|operacion|cirugia|intervencion quirurgica|reposo|baja medica|convalecen|postoperatorio|me han dado puntos)/, fn: medicalRestReply },
   { re: /^(hola|buenas|hey|ey|que tal|buenos dias|buenas tardes|buenas noches|holi)\b/, fn: st => {
     const m = C.coachMessage(st);
-    return { text: `¡Hola, ${st.profile.name}! ${m.text}`, mood: m.level === 'bad' ? 'angry' : m.level === 'warn' ? 'serious' : 'happy' };
+    return { text: `${coachHi(st)} ${m.text}`, mood: m.level === 'bad' ? 'angry' : m.level === 'warn' ? 'serious' : 'happy' };
   } },
-  { re: /\b(gracias|grande|crack|genial bruno|te quiero)\b/, fn: st => ({ text: pick(['A ti por currártelo. El mérito es tuyo, yo solo grito.', 'Para eso estoy. Ahora, a seguir sumando.', '¡Así me gusta! Agradécemelo con una serie más.']), mood: 'proud' }) },
-  { re: /(quien eres|que puedes hacer|ayuda|como funcionas|que sabes)/, fn: st => ({ text: `Soy ${COACH_NAME}, tu entrenador. Me sé tu historial entero: puedo decirte qué toca hoy, cuánto te falta para tu objetivo, cómo vas, tus récords, cómo se hace cualquier ejercicio, y aconsejarte sobre descanso, molestias, comida y motivación. Y si me activas el cerebro IA, charlamos de lo que quieras sobre entrenamiento.`, mood: 'happy' }) },
+  { re: /\b(gracias|grande|crack|eres (el|la) mejor|te quiero)\b/, fn: st => ({ text: coachThanks(st), mood: 'proud' }) },
+  { re: /(quien eres|que puedes hacer|ayuda|como funcionas|que sabes)/, fn: st => ({ text: `${coachOf(st).intro} Me sé tu historial entero: puedo decirte qué toca hoy, cuánto te falta para tu objetivo, cómo vas, tus récords, cómo se hace cualquier ejercicio, y aconsejarte sobre descanso, molestias, comida y motivación. Y si me activas el cerebro IA, charlamos de lo que quieras sobre entrenamiento.`, mood: 'happy' }) },
   { re: /(que|cual) (toca|entreno|hago|hacemos|sesion)|toca hoy|entreno de hoy|sesion de hoy|plan de hoy|que hago hoy/, fn: todayPlan },
   { re: /(objetivo|meta|cuanto (me )?falta|me falta (mucho|poco)|cuanto (me )?queda|cuando (conseguire|lograre|hare|llegare)|hoja de ruta)/, fn: goalReply },
   { re: /(como voy|mi progreso|progreso|esta semana|resumen|estadistic|como lo llevo|voy bien)/, fn: progressReply },
@@ -250,8 +251,8 @@ export function buildContext(st) {
 }
 
 function systemPrompt(st) {
-  return `Eres ${COACH_NAME}, un gorila entrenador personal experto en calistenia. Entrenas a ${st.profile.name}, que empezó desde cero.
-Personalidad: ${duro(st) ? 'exigente, directo, con humor y sin piedad con las excusas, pero siempre motivador' : 'firme pero amable y cercano'}.
+  return `Eres ${coachName(st)}, ${coachOf(st).persona}. Eres entrenador personal experto en calistenia. Entrenas a ${st.profile.name}, que empezó desde cero.
+Tono: ${duro(st) ? 'exigente y sin piedad con las excusas, pero siempre motivador' : 'firme pero amable y cercano'}. Mantén siempre tu carácter de ${coachOf(st).animal}.
 Responde SIEMPRE en español de España, en 2-5 frases cortas, como un entrenador hablando en persona. Sin listas largas ni formato markdown.
 Usa los datos del usuario cuando sean relevantes y NO inventes datos que no estén aquí.
 Seguridad: no diagnostiques lesiones ni recomiendes medicamentos. Ante dolor agudo, persistente, hinchazón o pérdida de fuerza, recomienda parar y consultar a un fisioterapeuta o médico.

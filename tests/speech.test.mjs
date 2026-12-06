@@ -76,3 +76,11 @@ test('revisión: más de 10 series se anuncian con número', () => {
     assert.ok(!/número/i.test(l), l);
   }
 });
+
+test('entrenadora: a igual calidad se prefiere voz femenina', () => {
+  const v = (name) => ({ name, lang: 'es-ES', voiceURI: name });
+  const alvaro = v('Microsoft Alvaro Online (Natural) - Spanish (Spain)');
+  const elvira = v('Microsoft Elvira Online (Natural) - Spanish (Spain)');
+  assert.ok(voiceScore(alvaro) > voiceScore(elvira));
+  assert.ok(voiceScore(elvira, true) > voiceScore(alvaro, true));
+});

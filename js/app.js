@@ -13,6 +13,7 @@ import * as PG from './program.js';
 import { EXINFO, exInfo } from './exinfo.js';
 import { figureSVG, animateFigures } from './figure.js';
 import * as SP from './speech.js';
+import * as CO from './coaches.js';
 
 let S = load();
 const ui = { ck: null, summary: null, testResult: null, test: {}, ob: null, cur: null, curKey: null, beeped: false, confirm: null, routine: null, an: null, editing: null, spoken: null, chatBusy: false, rec: null };
@@ -45,7 +46,7 @@ const pitchLabel = p => (p <= 0.6 ? 'muy grave' : p <= 0.85 ? 'grave' : p <= 1.0
 // voces robóticas recomendadas) se reinician una vez.
 // (la migración de ajustes vive en store.js y también se aplica al importar copias)
 const VOICE_PITCH = 1, VOICE_RATE = 1;
-const applyVoice = () => T.configureVoice({ name: S.settings.voiceName || null, pitch: S.settings.voicePitch ?? VOICE_PITCH, rate: S.settings.voiceRate ?? VOICE_RATE });
+const applyVoice = () => T.configureVoice({ name: S.settings.voiceName || null, pitch: S.settings.voicePitch ?? VOICE_PITCH, rate: S.settings.voiceRate ?? VOICE_RATE, female: CO.coachOf(S).female });
 applyVoice();
 // Habla una sola vez por clave (evita repetir en cada re-render)
 function speak(key, text) {
@@ -163,6 +164,15 @@ function seg(key, val, options, group = 'ck') {
   return `<div class="seg">${options.map(([v, l]) => `<button class="${val === v ? 'on' : ''}" data-a="set" data-g="${group}" data-k="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
 }
 
+// Selector de entrenador: los 9 personajes con su retrato
+function coachPicker(cur, group) {
+  return `<div class="coach-grid">${CO.COACH_IDS.map(id => {
+    const c = CO.COACHES[id];
+    return `<button class="coach-card ${cur === id ? 'on' : ''}" data-a="coach-pick" data-g="${group}" data-c="${id}" aria-pressed="${cur === id}">
+      ${mascot(cur === id ? 'proud' : 'happy', { size: 62, coach: id })}<b>${c.name}</b><span class="small muted">${c.emoji} ${c.tagline}</span></button>`;
+  }).join('')}</div>`;
+}
+
 // ---------- Onboarding ----------
 
 function vOnboarding() {
@@ -201,6 +211,9 @@ function vOnboarding() {
     <h3>¿Cuál es tu gran objetivo?</h3>
     <p class="muted small">Lo entrenaremos primero en todas las sesiones y te diré cuánto te falta.</p>
     ${goalPicker(d.goal || 'general', 'ob')}
+    <h3>Elige a tu entrenador</h3>
+    <p class="muted small">Todos saben lo mismo; cambia su carácter. Puedes cambiarlo cuando quieras en tu perfil.</p>
+    ${coachPicker(d.coach || 'bruno', 'ob')}
     <h3>¿Cómo quieres que te hable?</h3>
     ${seg('tone', d.tone, [['duro', '🔥 Sin piedad'], ['suave', '🤝 Firme pero amable']], 'ob')}
     <button class="btn primary big" data-a="ob-next">Siguiente</button>`);
@@ -274,7 +287,7 @@ function vHome() {
           <div class="row between"><b>${si.stage.icon} Etapa ${si.index + 1}/${si.total} · ${esc(si.stage.name)}</b><span class="chev">›</span></div>
           <div class="bar"><i style="width:${Math.round(avg * 100)}%"></i></div>
           <div class="small">${si.done}/${si.goals.length} metas${next ? ` · la más cerca: <b>${esc(next.target)}</b>${next.cp ? ' (1/2 del checkpoint)' : ''}` : ''}</div>
-          ${stuck.length ? `<div class="small warn-txt">🎯 ${esc(stuck.map(g => `${TRACKS[g.track].name} (${g.days} días)`).join(', '))} sin subir. Mira el consejo de ${CH.COACH_NAME}.</div>` : ''}
+          ${stuck.length ? `<div class="small warn-txt">🎯 ${esc(stuck.map(g => `${TRACKS[g.track].name} (${g.days} días)`).join(', '))} sin subir. Mira el consejo de ${CH.coachName(S)}.</div>` : ''}
         </section>`;
       }
       if (!S.program) return `<section class="card goal" data-a="go" data-r="program"><div class="row between"><b>🗺️ Programa por etapas</b><span class="chev">›</span></div><div class="muted small">Un camino paso a paso con metas que desbloquean ejercicios nuevos.</div></section>`;
@@ -570,7 +583,7 @@ function stageGoals(si) {
       <div class="bar"><i style="width:${Math.round(g.pct * 100)}%"></i></div>
       ${g.done ? '' : `<div class="row between small muted"><span>Ahora: ${esc(g.now)}</span><span class="cp" title="Sesiones cumpliendo el checkpoint">${[0, 1].map(i => `<i class="${i < g.cp ? 'on' : ''}"></i>`).join('')} ${g.cp}/2</span></div>`}
     </div>
-    ${sg ? `<div class="stall"><span class="stall-b">🦍</span><div><b class="small">${CH.COACH_NAME}: te has atascado en ${esc(TRACKS[g.track].name.toLowerCase())}</b><p class="small">${esc(STALL_TIP[sg.advice](sg))}</p>${sg.advice === 'deload' && S.levels[g.track] > 0 ? `<button class="btn ghost small" data-a="lvl" data-t="${g.track}" data-d="-1">▼ Bajar un peldaño</button>` : ''}</div></div>` : ''}`;
+    ${sg ? `<div class="stall"><span class="stall-b">${CO.coachOf(S).emoji}</span><div><b class="small">${CH.coachName(S)}: te has atascado en ${esc(TRACKS[g.track].name.toLowerCase())}</b><p class="small">${esc(STALL_TIP[sg.advice](sg))}</p>${sg.advice === 'deload' && S.levels[g.track] > 0 ? `<button class="btn ghost small" data-a="lvl" data-t="${g.track}" data-d="-1">▼ Bajar un peldaño</button>` : ''}</div></div>` : ''}`;
   }).join('');
 }
 
@@ -789,12 +802,14 @@ function vProfile() {
       <label class="toggle"><input type="checkbox" data-eq="dips" ${p.equip.dips ? 'checked' : ''}><span>Paralelas / sillas robustas</span></label>
       <b>🎯 Objetivo principal</b>
       ${goalPicker(p.goal || 'general', 'prof')}
+      <b>🐾 Tu entrenador</b>
+      ${coachPicker(CO.coachId(S), 'prof')}
       <b>🗣️ Tono del coach</b>
       ${seg('tone', p.tone, [['duro', '🔥 Sin piedad'], ['suave', '🤝 Firme pero amable']], 'prof')}
       <label class="toggle"><input type="checkbox" data-a-change="voice" ${voiceOn() ? 'checked' : ''}><span>🔊 Voz del coach durante el entreno<br><span class="small muted">Anuncia ejercicios, series y cuentas atrás para que no tengas que mirar el móvil.</span></span></label>
     </section>
     <section class="card">
-      <b>📣 ${CH.COACH_NAME} · voz, memoria e IA</b>
+      <b>📣 ${CH.coachName(S)} · voz, memoria e IA</b>
       ${(() => {
         const vs = T.spanishVoices();
         if (!vs.length) return '<p class="small muted">Tu navegador no tiene voces en español instaladas. En el móvil, búscalas en Ajustes › Accesibilidad › Contenido leído (iPhone) o Ajustes › Texto a voz (Android).</p>';
@@ -802,7 +817,7 @@ function vProfile() {
         const cur = S.settings.voiceName || rec?.name;
         const sorted = [...vs].sort((a, b) => (T.isNaturalVoice(b) - T.isNaturalVoice(a)) || a.name.localeCompare(b.name));
         const custom = S.settings.voicePitch != null || S.settings.voiceRate != null || S.settings.voiceName;
-        return `<label class="field">Voz de ${CH.COACH_NAME}
+        return `<label class="field">Voz de ${CH.coachName(S)}
           <select data-a-change="voice-name">${sorted.map(v => `<option value="${esc(v.name)}" ${v.name === cur ? 'selected' : ''}>${T.isNaturalVoice(v) ? '✨ ' : ''}${esc(v.name)} · ${esc(v.lang)}${v.name === rec?.name ? ' (recomendada)' : ''}${T.isMaleVoice(v) ? ' ♂' : ''}</option>`).join('')}</select></label>
           <label class="field">Tono: <span id="pitch-val">${pitchLabel(S.settings.voicePitch ?? VOICE_PITCH)}</span>
             <input type="range" min="0.7" max="1.2" step="0.05" value="${S.settings.voicePitch ?? VOICE_PITCH}" data-a-change="voice-pitch" id="pitch-in"></label>
@@ -815,8 +830,8 @@ function vProfile() {
       ${(() => {
         const info = CH.llmInfo();
         const model = CH.MODELS.find(m => m.id === S.settings.llm);
-        if (info.state === 'unsupported') return '<p class="small muted">Este navegador no soporta IA local (WebGPU). Bruno responde con su motor de entrenador.</p>';
-        if (!model) return `<p class="small muted">Sin IA instalada: Bruno responde al instante con tus datos. Instálala desde el chat para conversar libremente.</p><button class="btn ghost small" data-a="bz-open">📣 Llamar a ${CH.COACH_NAME}</button>`;
+        if (info.state === 'unsupported') return `<p class="small muted">Este navegador no soporta IA local (WebGPU). ${CH.coachName(S)} responde con su motor de entrenador.</p>`;
+        if (!model) return `<p class="small muted">Sin IA instalada: ${CH.coachName(S)} responde al instante con tus datos. Instálala desde el chat para conversar libremente.</p><button class="btn ghost small" data-a="bz-open">📣 Llamar a ${CH.coachName(S)}</button>`;
         return `<p class="small">Modelo: <b>${model.label}</b> (${model.size}) · ${info.state === 'ready' ? '🟢 activo' : info.state === 'loading' ? '🟡 cargando' : S.settings.llmReady ? 'descargado' : 'pendiente de descarga'}</p>
           <button class="btn ghost small" data-a="llm-delete">Borrar IA del móvil</button>`;
       })()}
@@ -1191,7 +1206,7 @@ function openBruno() {
   m.talks = (m.talks || 0) + 1;
   bz.open = true; bz.view = 'chat';
   const n = S.profile.name;
-  if (first) bzPush({ role: 'bruno', mood: 'proud', text: `¡Por fin nos vemos, ${n}! Soy ${CH.COACH_NAME}, tu entrenador. Me quedaré escondido hasta que me llames con el silbato. Cuanto más me cuentes, mejor te conoceré: recuerdo todo lo que me dices y aprendo de cada entreno para ajustar tu plan.` });
+  if (first) bzPush({ role: 'bruno', mood: 'proud', text: `¡Por fin nos vemos, ${n}! ${CO.coachOf(S).intro} Me quedaré escondido hasta que me llames con el silbato. Cuanto más me cuentes, mejor te conoceré: recuerdo todo lo que me dices y aprendo de cada entreno para ajustar tu plan.` });
   if (ctx.kind === 'set' || ctx.kind === 'rest') {
     const { b, st } = ctx;
     bzPush({ role: 'bruno', mood: 'happy', text: ctx.kind === 'rest' ? `Descansa, que lo estás haciendo bien. Lo siguiente es ${b.name.toLowerCase()}, serie ${st.s + 1} de ${b.targets.length}. ¿Qué necesitas?` : `Aquí estoy. Estás con ${b.name.toLowerCase()}, serie ${st.s + 1} de ${b.targets.length}, objetivo ${b.targets[st.s]}${b.type === 'time' ? ' s' : ''}. ¿Te ayudo?` });
@@ -1292,8 +1307,8 @@ function renderBruno() {
   sheet.innerHTML = `
     <div class="bz-grab"></div>
     <div class="bz-top">
-      ${mascot(ui.chatBusy ? 'thinking' : lastB?.mood || 'happy', { size: 70, action: 'bruno-say-last' })}
-      <div class="grow"><b>${CH.COACH_NAME}</b><div class="small muted">${status}</div>
+      ${mascot(ui.chatBusy ? 'thinking' : lastB?.mood || 'happy', { size: 70, action: 'bruno-say-last', coach: CO.coachId(S), name: CH.coachName(S) })}
+      <div class="grow"><b>${CH.coachName(S)}</b><div class="small muted">${status}</div>
         <div class="bz-tabs"><button class="${bz.view === 'chat' ? 'on' : ''}" data-a="bz-view" data-v="chat">💬 Charla</button><button class="${bz.view === 'memory' ? 'on' : ''}" data-a="bz-view" data-v="memory">🧠 Lo que sé de ti</button></div></div>
       <div class="bz-btns"><button class="icon-btn" data-a="voice-toggle" title="Voz">${voiceOn() ? '🔊' : '🔇'}</button><button class="icon-btn" data-a="bz-close" aria-label="Cerrar">✕</button></div>
     </div>
@@ -1302,7 +1317,7 @@ function renderBruno() {
     <div class="chips sugg">${ctxChips(ctx).map(([l, k]) => `<button data-a="bz-ctx" data-k="${k}" data-v="${esc(l)}">${esc(l)}</button>`).join('')}</div>
     <form class="chat-bar" id="chat-form">
       ${SR ? `<button type="button" class="mic ${ui.rec ? 'rec' : ''}" data-a="mic" aria-label="Hablar">🎙️</button>` : ''}
-      <input id="chat-in" autocomplete="off" placeholder="${ui.rec ? 'Te escucho…' : `Cuéntale a ${CH.COACH_NAME}…`}" ${ui.chatBusy ? 'disabled' : ''}>
+      <input id="chat-in" autocomplete="off" placeholder="${ui.rec ? 'Te escucho…' : `Cuéntale a ${CH.coachName(S)}…`}" ${ui.chatBusy ? 'disabled' : ''}>
       <button class="send" type="submit" ${ui.chatBusy ? 'disabled' : ''} aria-label="Enviar">➤</button>
     </form>`}`;
   const inp = document.getElementById('chat-in');
@@ -1465,15 +1480,15 @@ function toggleMic() {
 CH.onLLM(info => {
   const bar = document.getElementById('llm-bar'), txt = document.getElementById('llm-text');
   if (info.state === 'loading' && bar) { bar.style.width = Math.round(info.progress * 100) + '%'; if (txt) txt.textContent = (info.text || '').slice(0, 110); return; }
-  if (info.state === 'ready' && !S.settings.llmReady) { S.settings.llmReady = true; persist(); toast(`🧠 ${CH.COACH_NAME} ya tiene su cerebro IA.`); }
+  if (info.state === 'ready' && !S.settings.llmReady) { S.settings.llmReady = true; persist(); toast(`🧠 ${CH.coachName(S)} ya tiene su cerebro IA.`); }
   if (bz.open) renderBruno();
   if (location.hash.startsWith('#/profile')) rerender();
 });
 
 // Silbato global + panel (fuera de #app para que sobreviva a cualquier pantalla)
 document.body.insertAdjacentHTML('beforeend', `
-  <button id="bz-fab" class="hidden" data-a="bz-open" aria-label="Llamar a ${CH.COACH_NAME}">📣<i></i></button>
-  <div id="bz" class="bz"><div class="bz-backdrop" data-a="bz-close"></div><div class="bz-sheet" id="bz-sheet" role="dialog" aria-label="${CH.COACH_NAME}"></div></div>`);
+  <button id="bz-fab" class="hidden" data-a="bz-open" aria-label="Llamar a ${CH.coachName(S)}">📣<i></i></button>
+  <div id="bz" class="bz"><div class="bz-backdrop" data-a="bz-close"></div><div class="bz-sheet" id="bz-sheet" role="dialog" aria-label="${CH.coachName(S)}"></div></div>`);
 
 // ---------- Router ----------
 
@@ -1535,6 +1550,18 @@ const actions = {
     else if (g === 'prof') { S.profile[k] = v; persist(); }
     rerender();
   },
+  'coach-pick': el => {
+    const id = el.dataset.c;
+    if (!CO.COACHES[id]) return;
+    if (el.dataset.g === 'ob') { ui.ob.d.coach = id; rerender(); return; }
+    if (CO.coachId(S) === id) return;
+    S.settings.coach = id;
+    const c = CO.COACHES[id];
+    bzPush({ role: 'bruno', mood: 'proud', text: `¡Hola, ${S.profile.name}! ${c.intro} A partir de ahora te entreno yo.` });
+    persist(); applyVoice(); updateFab();
+    toast(`${c.emoji} Ahora te entrena ${c.name}.`);
+    rerender();
+  },
   pain: el => {
     const z = el.dataset.v;
     const w = document.getElementById('ck-weight'); if (w) ui.ck.weight = w.value;
@@ -1589,7 +1616,7 @@ const actions = {
   'r-exit': () => { ui.routine = null; go('home'); },
   'an-run': () => runAnalysis(),
   'bz-open': () => openBruno(),
-  'voice-test': () => T.say(`¡Vamos, ${S.profile.name}! Soy Bruno. Venga, una serie más, que tú puedes.`, true),
+  'voice-test': () => T.say(`¡Vamos, ${S.profile.name}! Soy ${CH.coachName(S)}. Venga, una serie más, que tú puedes.`, true),
   'voice-reset': () => { delete S.settings.voicePitch; delete S.settings.voiceRate; delete S.settings.voiceName; persist(); applyVoice(); T.say('Así suena mi voz natural.', true); rerender(); },
   'bz-close': () => closeBruno(),
   'bz-view': el => { bz.view = el.dataset.v; renderBruno(); },
@@ -1600,7 +1627,7 @@ const actions = {
   'bz-skip': () => { closeBruno(); actions['skip-block'](); },
   'bz-reset-mem': () => {
     if (ui.confirm !== 'mem') { ui.confirm = 'mem'; rerender(); return; }
-    ui.confirm = null; S.bruno = null; M.mem(S); persist(); toast('🧠 Memoria de Bruno borrada.'); rerender();
+    ui.confirm = null; S.bruno = null; M.mem(S); persist(); toast(`🧠 Memoria de ${CH.coachName(S)} borrada.`); rerender();
   },
   'bruno-say-last': () => { const m = [...(S.chat || [])].reverse().find(x => x.role === 'bruno' && x.text); if (m) T.say(m.text, true); },
   'chat-say': el => { const m = S.chat?.[+el.dataset.i]; if (m) T.say(m.text, true); },
@@ -1756,6 +1783,7 @@ const actions = {
       name: d.name, age: +d.age || null, height: +d.height || null, tone: d.tone,
       trainingDays: [...d.days].sort(), equip: d.equip, goal: d.goal || 'general', createdAt: new Date().toISOString(),
     };
+    S.settings.coach = d.coach || 'bruno';
     if (+d.weight > 0) S.body.push({ date: new Date().toISOString(), weight: +d.weight });
     ui.testResult = { ...C.applyTest(S, { ...ui.test }, true), initial: true };
     ui.test = {}; ui.ob = null;
@@ -1802,7 +1830,7 @@ $app.addEventListener('change', async e => {
     S.settings.voice = t.checked; persist();
     if (t.checked) T.say('Voz activada');
   } else if (t.dataset.aChange === 'voice-name') {
-    S.settings.voiceName = t.value; persist(); applyVoice(); T.say('Soy Bruno. Así sueno ahora.', true);
+    S.settings.voiceName = t.value; persist(); applyVoice(); T.say(`Soy ${CH.coachName(S)}. Así sueno ahora.`, true);
   } else if (t.dataset.aChange === 'voice-pitch') {
     S.settings.voicePitch = +t.value; persist(); applyVoice(); T.say('¡Vamos, una serie más!', true);
   } else if (t.dataset.aChange === 'voice-rate') {

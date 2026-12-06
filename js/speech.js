@@ -84,13 +84,16 @@ export function isMale(v) {
   return MALE.some(m => (m === 'male' ? /(^|[^a-z])male([^a-z]|$)/.test(n) : n.includes(m)));
 }
 
-export function voiceScore(v) {
+export const isFemale = v => !!v && FEMALE.some(f => plain(`${v.name} ${v.voiceURI}`).includes(f));
+
+// female: el entrenador elegido es entrenadora (Raya, Kira): a igual calidad, voz femenina
+export function voiceScore(v, female = false) {
   const n = plain(`${v.name} ${v.voiceURI}`);
   let s = 0;
   if (NATURAL.some(k => n.includes(k))) s += 40;
   else if (n.includes('google')) s += 25; // voces en red de Chrome: decentes
   if (ROBOTIC.some(k => n.includes(k))) s -= 50;
-  if (isMale(v)) s += 10;
+  if (female ? isFemale(v) : isMale(v)) s += 10;
   if (/^es[-_]es/i.test(v.lang || '')) s += 3;
   if (n.includes('jorge')) s += 2;
   return s;

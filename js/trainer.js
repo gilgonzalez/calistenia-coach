@@ -91,7 +91,7 @@ export function spanishVoices() {
 }
 export function recommendedVoice() {
   const vs = spanishVoices();
-  return vs.length ? [...vs].sort((a, b) => voiceScore(b) - voiceScore(a))[0] : null;
+  return vs.length ? [...vs].sort((a, b) => voiceScore(b, !!prefs.female) - voiceScore(a, !!prefs.female))[0] : null;
 }
 export const isMaleVoice = v => isMale(v);
 export const isNaturalVoice = v => !!v && voiceScore(v) >= 25;
