@@ -161,7 +161,19 @@ function motivationReply(st) {
   return { text: pick(duro(st) ? hard : soft) + (why ? ` Me dijiste que empezaste para ${why.toLowerCase()}. Eso no se consigue desde el sofá.` : '') + (h.count > 1 ? ` Ya llevas ${h.count} entrenos: no tires eso por la borda.` : ''), mood: duro(st) ? 'angry' : 'happy', action: { label: '💪 Vamos', go: 'checkin' } };
 }
 
+// Operación, reposo o baja médica: nada de broncas, manda el médico
+function medicalRestReply(st) {
+  const n = st.profile.name;
+  const paused = st.program && !st.program.active;
+  return {
+    text: `Aquí no se juzga a nadie, ${n}. Después de una operación, el reposo es parte del entrenamiento: ahora tu trabajo es recuperarte, y quien manda es tu médico o tu cirujano, no yo. Haz exactamente lo que te hayan indicado, duerme, come bien con proteína suficiente y no pruebes nada por tu cuenta. Cuando te den el alta para hacer ejercicio, volvemos con calma, empezando por debajo de donde lo dejaste, y te lo ajusto todo. ${paused ? 'Tu programa ya está en pausa y te espera.' : 'Si quieres, pausa el programa en la pestaña Programa y nada se perderá.'} Ánimo, que de esta sales.`,
+    mood: 'worried',
+    action: st.program?.active ? { label: '⏸️ Ir a Programa', go: 'program' } : null,
+  };
+}
+
 const RULES = [
+  { re: /(operad|me opere|operarme|operacion|cirugia|intervencion quirurgica|reposo|baja medica|convalecen|postoperatorio|me han dado puntos)/, fn: medicalRestReply },
   { re: /^(hola|buenas|hey|ey|que tal|buenos dias|buenas tardes|buenas noches|holi)\b/, fn: st => {
     const m = C.coachMessage(st);
     return { text: `¡Hola, ${st.profile.name}! ${m.text}`, mood: m.level === 'bad' ? 'angry' : m.level === 'warn' ? 'serious' : 'happy' };

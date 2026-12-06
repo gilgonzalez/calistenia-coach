@@ -1353,13 +1353,21 @@ function sendChat(text) {
     if (rule) { await wait(400 + Math.min(800, rule.text.length * 3)); return { ...rule, learned }; }
     if (CH.llmState() === 'ready') {
       const hist = S.chat.filter(m => !m.pending).slice(-8);
-      try {
-        const out = await CH.llmReply(S, hist, partial => { const el = document.getElementById('msg-pending'); if (el) { el.innerHTML = `<span class="msg-text">${esc(partial)}</span>`; scrollChat(); } });
+      const show = partial => { const el = document.getElementById('msg-pending'); if (el) { el.innerHTML = `<span class="msg-text">${esc(partial)}</span>`; scrollChat(); } };
+      const ask = async () => {
+        const out = await CH.llmReply(S, hist, show);
         return { text: out || 'Se me ha cruzado un cable. Pregúntamelo de otra forma.', mood: CH.moodOf(out), learned };
+      };
+      try {
+        return await ask();
       } catch (e) {
-        // La IA se ha roto (p. ej. el móvil liberó la GPU): se marca como caída para no fallar en cada mensaje
+        // La IA se ha roto (p. ej. el móvil liberó la GPU): se recarga y se reintenta una vez
         console.error(e);
         CH.llmFailed(e);
+        show('Un segundo, que me despejo…');
+        try {
+          if (await CH.loadLLM(S.settings.llm)) return await ask();
+        } catch (e2) { console.error(e2); CH.llmFailed(e2); }
         return { text: 'Mi cerebro IA se ha desconectado. Pulsa «Reintentar» arriba para despertarlo; mientras, te respondo con lo que sé de memoria: pregúntame por tu entreno de hoy, tu objetivo, tu progreso o cómo se hace un ejercicio.', mood: 'worried', err: CH.llmInfo().err, learned };
       }
     }
