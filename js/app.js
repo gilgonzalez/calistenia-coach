@@ -43,11 +43,7 @@ const voiceOn = () => S.settings.voice !== false;
 const pitchLabel = p => (p <= 0.6 ? 'muy grave' : p <= 0.85 ? 'grave' : p <= 1.05 ? 'normal' : 'agudo');
 // Voz v2: tono y velocidad naturales y voz elegida por calidad. Los ajustes antiguos (tono forzado a grave,
 // voces robóticas recomendadas) se reinician una vez.
-if ((S.settings.voiceV || 1) < 2) {
-  delete S.settings.voicePitch; delete S.settings.voiceRate; delete S.settings.voiceName;
-  S.settings.voiceV = 2;
-  try { save(S); } catch { /* sin almacenamiento */ }
-}
+// (la migración de ajustes vive en store.js y también se aplica al importar copias)
 const VOICE_PITCH = 1, VOICE_RATE = 1;
 const applyVoice = () => T.configureVoice({ name: S.settings.voiceName || null, pitch: S.settings.voicePitch ?? VOICE_PITCH, rate: S.settings.voiceRate ?? VOICE_RATE });
 applyVoice();
@@ -278,7 +274,7 @@ function vHome() {
           <div class="row between"><b>${si.stage.icon} Etapa ${si.index + 1}/${si.total} · ${esc(si.stage.name)}</b><span class="chev">›</span></div>
           <div class="bar"><i style="width:${Math.round(avg * 100)}%"></i></div>
           <div class="small">${si.done}/${si.goals.length} metas${next ? ` · la más cerca: <b>${esc(next.target)}</b>${next.cp ? ' (1/2 del checkpoint)' : ''}` : ''}</div>
-          ${stuck.length ? `<div class="small warn-txt">🎯 ${esc(stuck.map(g => TRACKS[g.track].name).join(', '))}: ${stuck[0].days} días sin subir. Mira el consejo de ${CH.COACH_NAME}.</div>` : ''}
+          ${stuck.length ? `<div class="small warn-txt">🎯 ${esc(stuck.map(g => `${TRACKS[g.track].name} (${g.days} días)`).join(', '))} sin subir. Mira el consejo de ${CH.COACH_NAME}.</div>` : ''}
         </section>`;
       }
       if (!S.program) return `<section class="card goal" data-a="go" data-r="program"><div class="row between"><b>🗺️ Programa por etapas</b><span class="chev">›</span></div><div class="muted small">Un camino paso a paso con metas que desbloquean ejercicios nuevos.</div></section>`;
@@ -559,9 +555,9 @@ function stagePath(si) {
 }
 
 const STALL_TIP = {
-  close: g => `Estás a una sesión buena del checkpoint. Llega descansado al próximo día de ${TRACKS[g.track].name.toLowerCase()} y dalo todo en esas series: va la primera.`,
+  close: g => `Estás a una sesión buena del checkpoint. Llega descansado al próximo día de ${TRACKS[g.track].name.toLowerCase()} y dalo todo en esas series.`,
   deload: g => `Llevas varias sesiones muy lejos del objetivo. Baja un peldaño dos semanas para coger fuerza y técnica, y vuelve: así se desatasca antes.`,
-  focus: g => `${durTxt(g.days)} y ${g.sessions} sesiones sin subir. Desde hoy va la primera en tus sesiones, con energía fresca. Técnica limpia y una repetición más que la última vez.`,
+  focus: g => `${durTxt(g.days)} y ${g.sessions} sesiones sin subir. Desde hoy tiene prioridad en tus sesiones, con energía fresca. Técnica limpia y una repetición más que la última vez.`,
 };
 
 function stageGoals(si) {
@@ -1669,6 +1665,7 @@ const actions = {
     const t = el.dataset.t, d = +el.dataset.d;
     S.levels[t] = Math.max(0, Math.min(TRACKS[t].levels.length - 1, S.levels[t] + d));
     S.progress[t] = 0; S.struggle[t] = 0;
+    PG.markAdjust(S, t);
     const ups = PG.checkStage(S);
     if (ups.length) toast(`🏁 Etapa completada: ${ups.map(x => x.name).join(', ')}`);
     persist(); rerender();

@@ -13,10 +13,12 @@ export function naturalize(text) {
     .replace(/[\u{1F1E6}-\u{1F1FF}️]/gu, '')
     .replace(/\*\*|__|[*_`#]/g, '')
     .replace(/[«»"“”]/g, '')
+    .replace(/(\d)\.(\d)/g, '$1,$2')
+    .replace(/\s*\/\s*kg\b/g, ' por kilo')
     .replace(/\s*\(([^)]*)\)\s*/g, (m, inner) => (inner.trim() ? `, ${inner.trim()}, ` : ' '))
     .replace(/\s*(→|->)\s*/g, ', ')
     .replace(/(\d+)\s*[×x]\s*(\d+)/g, '$1 series de $2')
-    .replace(/(\d+)\s*-\s*(\d+)(?=\s*(g|kg|h|min|s|horas|días|semanas|minutos|segundos|reps|repeticiones)\b)/g, 'de $1 a $2')
+    .replace(/(\d+(?:,\d+)?)\s*-\s*(\d+(?:,\d+)?)(?=\s*(g|kg|h|min|s|horas|días|semanas|minutos|segundos|reps|repeticiones)\b)/g, 'de $1 a $2')
     .replace(/(\d+)\s*\/\s*(\d+)/g, '$1 de $2')
     .replace(/(\d)\s*kg\b/g, '$1 kilos')
     .replace(/(\d)\s*g\b/g, '$1 gramos')
@@ -31,11 +33,20 @@ export function naturalize(text) {
     .trim();
 }
 
+const ABBR = /(?:^|\s)(p|ej|etc|aprox|sr|sra|dr|núm|pág|vs)\.$/i;
+
 // Trozos por frase (los navegadores cortan las frases largas y las pausas entre frases suenan más humanas)
 export function splitSpeech(text, max = 220) {
   const t = String(text || '').trim();
   if (!t) return [];
-  const sentences = t.match(/[^.!?¿¡]*[¿¡]?[^.!?]*[.!?]+|[^.!?]+$/g)?.map(s => s.trim()).filter(Boolean) || [t];
+  // corta tras . ! ? seguidos de espacio (no en decimales) y nunca tras abreviaturas
+  const sentences = [];
+  let acc = '';
+  for (const piece of t.split(/(?<=[.!?])\s+/)) {
+    acc = acc ? `${acc} ${piece}` : piece;
+    if (!ABBR.test(acc)) { sentences.push(acc); acc = ''; }
+  }
+  if (acc) sentences.push(acc);
   const out = [];
   for (const s of sentences) {
     const pieces = s.length <= max ? [s] : cut(s, max);
@@ -66,7 +77,12 @@ const ROBOTIC = ['eddy', 'rocko', 'reed', 'grandpa', 'grandma', 'flo', 'sandy', 
 const MALE = ['alvaro', 'jorge', 'diego', 'juan', 'carlos', 'pablo', 'enrique', 'miguel', 'andres', 'antonio', 'raul', 'sergio', 'gerardo', 'jorge', 'male', 'hombre', 'masculin', 'es-es-x-eed', 'es-es-x-eef', 'es-us-x-esd', 'es-us-x-esf'];
 const FEMALE = ['elvira', 'monica', 'paulina', 'marisol', 'lucia', 'helena', 'laura', 'esperanza', 'sabina', 'isabela', 'francisca', 'soledad', 'angelica', 'dalia', 'female', 'mujer'];
 
-export const isMale = v => !!v && MALE.some(m => plain(`${v.name} ${v.voiceURI}`).includes(m)) && !FEMALE.some(f => plain(v.name).includes(f));
+export function isMale(v) {
+  if (!v) return false;
+  const n = plain(`${v.name} ${v.voiceURI}`);
+  if (FEMALE.some(f => n.includes(f))) return false;
+  return MALE.some(m => (m === 'male' ? /(^|[^a-z])male([^a-z]|$)/.test(n) : n.includes(m)));
+}
 
 export function voiceScore(v) {
   const n = plain(`${v.name} ${v.voiceURI}`);
@@ -91,6 +107,7 @@ export function setLine({ name, set, sets, target, unit, side, prev }, rnd = Mat
     const memo = prev ? ` La última vez hiciste ${prev}${unit === 'time' ? ' segundos' : ''}; a por ello.` : '';
     return `${name}. ${intro[0].toUpperCase()}${intro.slice(1)} de ${what}.${memo}`;
   }
+  if (set >= ORD.length) return `Serie ${set + 1} de ${sets}. ${what}.`;
   if (set === sets - 1) return variant([`Última serie. ${what}, con todo.`, `Vamos con la última: ${what}.`, `Última. ${what}, y terminas.`], rnd);
   return variant([`${ordinal(set)[0].toUpperCase()}${ordinal(set).slice(1)} serie: ${what}.`, `Vamos con la ${ordinal(set)}. ${what}.`, `Serie ${set + 1} de ${sets}. ${what}.`], rnd);
 }

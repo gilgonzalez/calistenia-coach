@@ -83,7 +83,7 @@ export function buildSession(state, ck) {
     const pend = si.goals.filter(g => !g.done && progTracks.includes(g.track)).map(g => g.target);
     notes.push({ icon: '🗺️', text: `Etapa ${si.index + 1} de ${si.total} · ${si.stage.name}.${pend.length ? ` Hoy trabajas hacia: ${pend.join(', ')}.` : ' Consolida lo conseguido: las metas pendientes tocan otro día.'}` });
     const stuck = stalledGoals(state).filter(g => progTracks.includes(g.track));
-    if (stuck.length) notes.push({ icon: '🎯', text: `${stuck.map(g => TRACKS[g.track].name).join(' y ')} ${stuck.length > 1 ? 'llevan' : 'lleva'} ${stuck[0].days} días sin subir: ${stuck.length > 1 ? 'van' : 'va'} primero, con energía fresca.` });
+    if (stuck.length) notes.push({ icon: '🎯', text: `${stuck.map(g => TRACKS[g.track].name).join(' y ')} ${stuck.length > 1 ? 'llevan' : 'lleva'} ${Math.min(...stuck.map(g => g.days))}+ días sin subir: ${stuck.length > 1 ? 'tienen' : 'tiene'} prioridad hoy, con energía fresca.` });
   }
 
   // 0. Objetivo principal: se entrena primero y en todas las sesiones

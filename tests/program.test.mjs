@@ -194,3 +194,32 @@ test('stageEta estima lo que queda con el ritmo de subidas', () => {
   st.levelLog = [];
   assert.equal(stageEta(st, now).days, 14);
 });
+
+test('revisión: cambiar el peldaño a mano reinicia el reloj de estancamiento', async () => {
+  const { markAdjust } = await import('../js/program.js');
+  const now = Date.now();
+  const st = mkState();
+  startProgram(st);
+  st.program.stageStartedAt = iso(now - 30 * DAY);
+  st.workouts = [1, 2, 3, 4].map(i => wk(now - i * 5 * DAY, ['pull']));
+  assert.equal(stalledGoals(st, now).length, 1);
+  markAdjust(st, 'pull', now);
+  assert.deepEqual(stalledGoals(st, now), []);
+});
+
+test('revisión: pausar y retomar no reinicia la etapa', () => {
+  const now = Date.now();
+  const st = mkState();
+  startProgram(st);
+  st.program.stageStartedAt = iso(now - 30 * DAY);
+  st.program.startedAt = iso(now - 30 * DAY);
+  stopProgram(st);
+  st.program.pausedAt = iso(now - 60 * DAY); // pausa de 60 días
+  st.program.stageStartedAt = iso(now - 90 * DAY);
+  st.program.startedAt = iso(now - 90 * DAY);
+  startProgram(st);
+  const d = (now - Date.parse(st.program.stageStartedAt)) / DAY;
+  assert.ok(d > 29 && d < 31, `días en la etapa: ${d}`);
+  assert.ok((now - Date.parse(st.program.startedAt)) / DAY < 31);
+  assert.equal(st.program.pausedAt, undefined);
+});

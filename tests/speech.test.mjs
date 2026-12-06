@@ -55,3 +55,24 @@ test('setLine anuncia la serie de forma natural', () => {
   assert.equal(ordinal(0), 'primera');
   assert.equal(ordinal(4), 'quinta');
 });
+
+test('revisión: decimales y abreviaturas no parten la frase', () => {
+  const t = naturalize('Toma 1.6 g/kg de proteína, p. ej. con huevos. Apunta a 1,6-2 g/kg al día.');
+  assert.ok(t.includes('1,6 gramos por kilo'), t);
+  assert.ok(t.includes('de 1,6 a 2 gramos por kilo'), t);
+  const parts = splitSpeech('Toma 1.6 gramos, p. ej. huevos, etc. y listo. Segunda frase bastante más larga para no unirla con la anterior.');
+  assert.equal(parts.length, 2, JSON.stringify(parts));
+});
+
+test('revisión: una voz femenina nunca cuenta como masculina', async () => {
+  const { isMale } = await import('../js/speech.js');
+  assert.equal(isMale({ name: 'Google español', voiceURI: 'Google español female' }), false);
+  assert.equal(isMale({ name: 'Voz', voiceURI: 'es-es-male-1' }), true);
+});
+
+test('revisión: más de 10 series se anuncian con número', () => {
+  for (let i = 0; i < 20; i++) {
+    const l = setLine({ name: 'X', set: 10, sets: 12, target: 5, unit: 'reps' }, () => i / 20);
+    assert.ok(!/número/i.test(l), l);
+  }
+});

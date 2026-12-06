@@ -20,16 +20,25 @@ export const defaultState = () => ({
   settings: { reminders: false, reminderHour: 19, voice: true },
 });
 
+// Voz v2: los ajustes antiguos (tono forzado a grave, voces robóticas) se reinician una vez
+function migrate(s) {
+  if ((s.settings.voiceV || 1) < 2) {
+    delete s.settings.voicePitch; delete s.settings.voiceRate; delete s.settings.voiceName;
+    s.settings.voiceV = 2;
+  }
+  return s;
+}
+
 export function load() {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const d = defaultState();
       const s = JSON.parse(raw);
-      return { ...d, ...s, levels: { ...d.levels, ...s.levels }, settings: { ...d.settings, ...s.settings } };
+      return migrate({ ...d, ...s, levels: { ...d.levels, ...s.levels }, settings: { ...d.settings, ...s.settings } });
     }
   } catch (e) { console.error(e); }
-  return defaultState();
+  return migrate(defaultState()); // estado nuevo: ya nace en voz v2
 }
 
 export function save(state) {
@@ -68,5 +77,5 @@ export function parseImport(text) {
   const s = JSON.parse(text);
   if (!s || typeof s !== 'object' || !Array.isArray(s.workouts) || !s.levels) throw new Error('Archivo no válido');
   const d = defaultState();
-  return { ...d, ...s, levels: { ...d.levels, ...s.levels }, settings: { ...d.settings, ...s.settings } };
+  return migrate({ ...d, ...s, levels: { ...d.levels, ...s.levels }, settings: { ...d.settings, ...s.settings } });
 }

@@ -56,18 +56,22 @@ const active = state => !!state.program?.active;
 export function startProgram(state) {
   const now = new Date().toISOString();
   const prev = state.program;
-  state.program = { active: true, stage: prev?.stage ?? 0, startedAt: prev?.startedAt || now, stageStartedAt: now, completed: prev?.completed || [] };
+  // Al retomar, el tiempo de pausa no cuenta: se desplazan las fechas de inicio
+  const shift = prev?.pausedAt ? Math.max(0, Date.parse(now) - Date.parse(prev.pausedAt)) : 0;
+  const move = d => (d ? new Date(Date.parse(d) + shift).toISOString() : now);
+  state.program = { active: true, stage: prev?.stage ?? 0, startedAt: move(prev?.startedAt), stageStartedAt: move(prev?.stageStartedAt), completed: prev?.completed || [], adjusted: prev?.adjusted };
   let skipped = 0;
   while (state.program.stage < STAGES.length && stageMet(state, state.program.stage)) {
     state.program.completed.push({ id: STAGES[state.program.stage].id, date: now, skipped: true });
     state.program.stage++;
+    state.program.stageStartedAt = now;
     skipped++;
   }
   return { skipped };
 }
 
 export function stopProgram(state) {
-  if (state.program) state.program.active = false;
+  if (state.program?.active) { state.program.active = false; state.program.pausedAt = new Date().toISOString(); }
 }
 
 export function checkStage(state) {
@@ -117,7 +121,13 @@ const DAY = 864e5;
 export const STALL_DAYS = 21;
 export const STALL_SESSIONS = 4;
 
-const lastUp = (state, track) => (state.levelLog || []).filter(l => l.track === track).reduce((m, l) => Math.max(m, Date.parse(l.date) || 0), 0);
+const lastUp = (state, track) => Math.max(Date.parse(state.program?.adjusted?.[track]) || 0,
+  ...(state.levelLog || []).filter(l => l.track === track).map(l => Date.parse(l.date) || 0));
+
+// Cambio de peldaño a mano: el reloj de estancamiento de esa escalera vuelve a empezar
+export function markAdjust(state, track, now = Date.now()) {
+  if (state.program) (state.program.adjusted = state.program.adjusted || {})[track] = new Date(now).toISOString();
+}
 
 // Metas de la etapa actual que llevan 3+ semanas sin subir de peldaño pese a entrenarlas.
 // advice: 'close' (a una sesión del checkpoint), 'deload' (muy por debajo: bajar un peldaño), 'focus' (priorizarla)
