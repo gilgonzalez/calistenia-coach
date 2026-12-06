@@ -99,3 +99,98 @@ test('sessionTracks y stopProgram', () => {
   assert.equal(st.program.active, false);
   assert.equal(sessionTracks(st, 'A'), null);
 });
+
+// ---- Mejoras: progreso dentro del nivel, estancamiento, historial ----
+import { stalledGoals, stageHistory, stageEta } from '../js/program.js';
+
+const DAY = 864e5;
+const iso = ms => new Date(ms).toISOString();
+const wk = (ms, tracks) => ({ kind: 'training', date: iso(ms), blocks: tracks.map(t => ({ track: t, intent: 'main' })) });
+
+test('stageInfo cuenta las sesiones del checkpoint dentro del peldaño', () => {
+  const st = mkState();
+  startProgram(st);
+  const before = stageInfo(st).goals.find(g => g.track === 'push');
+  st.progress = { push: 1 };
+  const after = stageInfo(st).goals.find(g => g.track === 'push');
+  assert.equal(after.cp, 1);
+  assert.ok(after.pct > before.pct, 'la barra avanza con 1/2 sesiones');
+  assert.equal(after.pct, 0.25); // (0 + 1/2) / 2
+});
+
+test('stalledGoals detecta una meta sin avanzar 3 semanas entrenándola', () => {
+  const now = Date.UTC(2026, 11, 1);
+  const st = mkState();
+  startProgram(st);
+  st.program.stageStartedAt = iso(now - 30 * DAY);
+  st.workouts = [0, 1, 2, 3, 4].map(i => wk(now - (25 - i * 5) * DAY, ['pull', 'core']));
+  st.levelLog = [{ date: iso(now - 5 * DAY), track: 'core', to: 1 }];
+  const s = stalledGoals(st, now);
+  assert.deepEqual(s.map(g => g.track), ['pull']);
+  assert.ok(s[0].days >= 21);
+  assert.equal(s[0].sessions, 5);
+  assert.equal(s[0].advice, 'focus');
+});
+
+test('stalledGoals: pocas sesiones o poco tiempo no es estancamiento', () => {
+  const now = Date.UTC(2026, 11, 1);
+  const st = mkState();
+  startProgram(st);
+  st.program.stageStartedAt = iso(now - 30 * DAY);
+  st.workouts = [wk(now - 20 * DAY, ['pull']), wk(now - 10 * DAY, ['pull'])];
+  assert.deepEqual(stalledGoals(st, now), []);
+  st.program.stageStartedAt = iso(now - 10 * DAY);
+  st.workouts = [1, 2, 3, 4, 5].map(i => wk(now - i * DAY, ['pull']));
+  assert.deepEqual(stalledGoals(st, now), []);
+});
+
+test('stalledGoals aconseja según el estado del checkpoint', () => {
+  const now = Date.UTC(2026, 11, 1);
+  const st = mkState();
+  startProgram(st);
+  st.program.stageStartedAt = iso(now - 30 * DAY);
+  st.workouts = [1, 2, 3, 4].map(i => wk(now - i * 5 * DAY, ['pull', 'push']));
+  st.struggle = { pull: 2 };
+  st.progress = { push: 1 };
+  const s = stalledGoals(st, now);
+  assert.equal(s.find(g => g.track === 'pull').advice, 'deload');
+  assert.equal(s.find(g => g.track === 'push').advice, 'close');
+});
+
+test('sessionTracks pone primero la meta atascada', () => {
+  const now = Date.now();
+  const st = mkState();
+  startProgram(st);
+  st.program.stageStartedAt = iso(now - 30 * DAY);
+  st.workouts = [1, 2, 3, 4].map(i => wk(now - i * 5 * DAY, ['core']));
+  const A = sessionTracks(st, 'A');
+  assert.equal(A[0], 'core');
+  assert.equal(A.length, STAGES[0].sessions.A.length);
+  assert.deepEqual([...A].sort(), [...STAGES[0].sessions.A].sort());
+});
+
+test('stageHistory da la duración de cada etapa completada', () => {
+  const t0 = Date.UTC(2026, 0, 1);
+  const st = mkState();
+  st.program = { active: true, stage: 2, startedAt: iso(t0), stageStartedAt: iso(t0 + 35 * DAY),
+    completed: [{ id: 'cimientos', date: iso(t0 + 14 * DAY) }, { id: 'base', date: iso(t0 + 35 * DAY) }] };
+  const h = stageHistory(st);
+  assert.deepEqual(h.map(x => [x.id, x.days]), [['cimientos', 14], ['base', 21]]);
+  assert.equal(h[0].name, 'Cimientos');
+  st.program.completed[0].skipped = true;
+  assert.equal(stageHistory(st)[0].skipped, true);
+});
+
+test('stageEta estima lo que queda con el ritmo de subidas', () => {
+  const now = Date.UTC(2026, 5, 1);
+  const st = mkState({ push: 1, pull: 1, legs: 0, core: 1 });
+  startProgram(st);
+  st.program.startedAt = iso(now - 60 * DAY);
+  // 6 subidas en 60 días = 10 días por subida; la meta más lejana (legs 0→1, push 1→2...) = 1 peldaño
+  st.levelLog = [1, 2, 3, 4, 5, 6].map(i => ({ date: iso(now - i * 9 * DAY), track: 'push', to: 1 }));
+  const e = stageEta(st, now);
+  assert.equal(e.days, 10);
+  // sin historial: 14 días por peldaño
+  st.levelLog = [];
+  assert.equal(stageEta(st, now).days, 14);
+});

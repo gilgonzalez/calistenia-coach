@@ -526,6 +526,14 @@ body.bz-open { overflow: hidden; }
 .pgoal { padding: 10px 12px; margin: 8px 0; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); cursor: pointer; }
 .pgoal .bar { margin: 6px 0 4px; }
 .pgoal.done { border-color: rgba(60, 207, 122, .5); }
+.pgoal.stuck { border-color: rgba(255, 184, 0, .55); }
+.pgoal .cp { margin-top: 0; gap: 4px; }
+.pgoal .cp i { width: 14px; height: 6px; background: var(--bg); }
+.pgoal .cp i.on { background: var(--ok); }
+.stall { display: flex; gap: 10px; align-items: flex-start; margin: -2px 0 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 184, 0, .08); border: 1px dashed rgba(255, 184, 0, .45); }
+.stall .stall-b { font-size: 24px; line-height: 1; }
+.stall p { margin: 4px 0 6px; }
+.eta { margin: 10px 0 2px; }
 .rungs { display: flex; gap: 8px; overflow-x: auto; padding: 10px 2px 6px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
 .rung { flex: none; width: 104px; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 6px 8px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); color: var(--text); font: inherit; cursor: pointer; }
 .rung .fig { width: 88px; height: auto; }

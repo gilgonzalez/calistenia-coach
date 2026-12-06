@@ -3,7 +3,7 @@ import {
   TRACKS, TRACK_ORDER, TEMPLATES, PAIN_SWAP, RECOVERY, EXTRA, FINISHERS, WARMUP, COOLDOWN,
   MODES, ACHIEVEMENTS, RANKS, MSG, PAIN_ZONES, WEEKDAYS_LONG, GOALS, PHASES,
 } from './data.js';
-import { sessionTracks, checkStage, stageInfo } from './program.js';
+import { sessionTracks, checkStage, stageInfo, stalledGoals } from './program.js';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const dayKey = (d = new Date()) => {
@@ -82,6 +82,8 @@ export function buildSession(state, ck) {
     const si = stageInfo(state);
     const pend = si.goals.filter(g => !g.done && progTracks.includes(g.track)).map(g => g.target);
     notes.push({ icon: '🗺️', text: `Etapa ${si.index + 1} de ${si.total} · ${si.stage.name}.${pend.length ? ` Hoy trabajas hacia: ${pend.join(', ')}.` : ' Consolida lo conseguido: las metas pendientes tocan otro día.'}` });
+    const stuck = stalledGoals(state).filter(g => progTracks.includes(g.track));
+    if (stuck.length) notes.push({ icon: '🎯', text: `${stuck.map(g => TRACKS[g.track].name).join(' y ')} ${stuck.length > 1 ? 'llevan' : 'lleva'} ${stuck[0].days} días sin subir: ${stuck.length > 1 ? 'van' : 'va'} primero, con energía fresca.` });
   }
 
   // 0. Objetivo principal: se entrena primero y en todas las sesiones

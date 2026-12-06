@@ -48,3 +48,14 @@ test('finishSession sin programa devuelve stageUps vacío', () => {
   const res = finishSession(st, s, s.createdAt);
   assert.deepEqual(res.stageUps, []);
 });
+
+test('meta atascada: va primero y la sesión lo explica', () => {
+  const st = mk();
+  startProgram(st);
+  const now = Date.now();
+  st.program.stageStartedAt = new Date(now - 30 * 864e5).toISOString();
+  st.workouts = [1, 2, 3, 4].map(i => ({ kind: 'training', date: new Date(now - i * 5 * 864e5).toISOString(), blocks: [{ track: 'core', intent: 'main' }] }));
+  const s = buildSession(st, ck);
+  assert.equal(mainTracks(s)[0], 'core');
+  assert.ok(s.notes.some(n => n.icon === '🎯'));
+});

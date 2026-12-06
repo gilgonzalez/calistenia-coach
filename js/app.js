@@ -12,6 +12,7 @@ import { load, save, exportData, parseImport, defaultState } from './store.js';
 import * as PG from './program.js';
 import { EXINFO, exInfo } from './exinfo.js';
 import { figureSVG, animateFigures } from './figure.js';
+import * as SP from './speech.js';
 
 let S = load();
 const ui = { ck: null, summary: null, testResult: null, test: {}, ob: null, cur: null, curKey: null, beeped: false, confirm: null, routine: null, an: null, editing: null, spoken: null, chatBusy: false, rec: null };
@@ -40,7 +41,15 @@ const lastAnalysis = exId => [...(S.analyses || [])].reverse().find(a => a.exId 
 
 const voiceOn = () => S.settings.voice !== false;
 const pitchLabel = p => (p <= 0.6 ? 'muy grave' : p <= 0.85 ? 'grave' : p <= 1.05 ? 'normal' : 'agudo');
-const applyVoice = () => T.configureVoice({ name: S.settings.voiceName || null, pitch: S.settings.voicePitch ?? 0.75, rate: S.settings.voiceRate ?? 0.95 });
+// Voz v2: tono y velocidad naturales y voz elegida por calidad. Los ajustes antiguos (tono forzado a grave,
+// voces robóticas recomendadas) se reinician una vez.
+if ((S.settings.voiceV || 1) < 2) {
+  delete S.settings.voicePitch; delete S.settings.voiceRate; delete S.settings.voiceName;
+  S.settings.voiceV = 2;
+  try { save(S); } catch { /* sin almacenamiento */ }
+}
+const VOICE_PITCH = 1, VOICE_RATE = 1;
+const applyVoice = () => T.configureVoice({ name: S.settings.voiceName || null, pitch: S.settings.voicePitch ?? VOICE_PITCH, rate: S.settings.voiceRate ?? VOICE_RATE });
 applyVoice();
 // Habla una sola vez por clave (evita repetir en cada re-render)
 function speak(key, text) {
@@ -263,13 +272,17 @@ function vHome() {
       const si = PG.stageInfo(S);
       if (si?.active && !si.finished) {
         const next = si.goals.filter(g => !g.done).sort((a, b) => b.pct - a.pct)[0];
+        const avg = si.goals.reduce((a, g) => a + g.pct, 0) / si.goals.length;
+        const stuck = PG.stalledGoals(S);
         return `<section class="card goal" data-a="go" data-r="program">
           <div class="row between"><b>${si.stage.icon} Etapa ${si.index + 1}/${si.total} · ${esc(si.stage.name)}</b><span class="chev">›</span></div>
-          <div class="bar"><i style="width:${Math.round((si.done / si.goals.length) * 100)}%"></i></div>
-          <div class="small">${si.done}/${si.goals.length} metas${next ? ` · la más cerca: <b>${esc(next.target)}</b>` : ''}</div>
+          <div class="bar"><i style="width:${Math.round(avg * 100)}%"></i></div>
+          <div class="small">${si.done}/${si.goals.length} metas${next ? ` · la más cerca: <b>${esc(next.target)}</b>${next.cp ? ' (1/2 del checkpoint)' : ''}` : ''}</div>
+          ${stuck.length ? `<div class="small warn-txt">🎯 ${esc(stuck.map(g => TRACKS[g.track].name).join(', '))}: ${stuck[0].days} días sin subir. Mira el consejo de ${CH.COACH_NAME}.</div>` : ''}
         </section>`;
       }
       if (!S.program) return `<section class="card goal" data-a="go" data-r="program"><div class="row between"><b>🗺️ Programa por etapas</b><span class="chev">›</span></div><div class="muted small">Un camino paso a paso con metas que desbloquean ejercicios nuevos.</div></section>`;
+      if (!si.active && !si.finished) return `<section class="card goal" data-a="go" data-r="program"><div class="row between"><b>⏸️ Programa en pausa</b><span class="chev">›</span></div><div class="muted small">Lo dejaste en la etapa ${si.index + 1}: ${si.stage.icon} ${esc(si.stage.name)}. Retómalo cuando quieras.</div></section>`;
       return '';
     })()}
     ${S.program?.active && !PG.stageInfo(S).finished ? '' : gi ? (gi.general ? '' : `<section class="card goal" data-a="go" data-r="program">
@@ -392,7 +405,7 @@ function vRun() {
   if (a.phase === 'work') {
     const tg = b.targets[st.s];
     const pv = b.prev?.logs?.[st.s];
-    speak('w' + key, `${st.s === 0 ? b.name + '. ' : ''}Serie ${st.s + 1} de ${b.targets.length}. ${tg} ${b.type === 'time' ? 'segundos' : 'repeticiones'}${b.side ? ' por lado' : ''}.${st.s === 0 && pv ? ` La última vez hiciste ${pv}.` : ''}`);
+    speak('w' + key, SP.setLine({ name: b.name, set: st.s, sets: b.targets.length, target: tg, unit: b.type === 'time' ? 'time' : 'reps', side: b.side, prev: pv }));
   }
 
   const tech = `<details class="tech"><summary>📋 Técnica y errores</summary>
@@ -530,22 +543,38 @@ function vSummary() {
 const exUnit = ex => (ex.type === 'time' ? ' s' : '');
 const doseTxt = ex => `${ex.sets} × ${ex.target}${exUnit(ex)}${ex.side ? ' por lado' : ''}`;
 
+const durTxt = d => (d < 1 ? 'menos de un día' : d === 1 ? '1 día' : d < 14 ? `${d} días` : `${Math.round(d / 7)} semanas`);
+const stageDays = since => { const d = Math.floor((Date.now() - Date.parse(since)) / 864e5); return d < 1 ? 'empezada hoy' : `llevas ${durTxt(d)}`; };
+
 function stagePath(si) {
+  const hist = PG.stageHistory(S);
   return `<ol class="path">${PG.STAGES.map((st, i) => {
     const cls = i < si.index ? 'done' : i === si.index && si.active ? 'now' : 'locked';
     const mark = cls === 'done' ? '✓' : cls === 'now' ? st.icon : '🔒';
-    return `<li class="${cls}"><span class="node">${mark}</span><div><b>${esc(st.name)}</b>${cls === 'now' ? `<div class="small muted">${si.done}/${si.goals.length} metas</div>` : ''}</div></li>`;
+    const h = hist.find(x => x.id === st.id);
+    const sub = cls === 'now' ? `${si.done}/${si.goals.length} metas · ${stageDays(S.program.stageStartedAt)}`
+      : h ? (h.skipped ? 'ya la tenías superada' : `en ${durTxt(h.days)} · ${fmtDate(h.date)}`) : '';
+    return `<li class="${cls}"><span class="node">${mark}</span><div><b>${esc(st.name)}</b>${sub ? `<div class="small muted">${sub}</div>` : ''}</div></li>`;
   }).join('')}</ol>`;
 }
 
+const STALL_TIP = {
+  close: g => `Estás a una sesión buena del checkpoint. Llega descansado al próximo día de ${TRACKS[g.track].name.toLowerCase()} y dalo todo en esas series: va la primera.`,
+  deload: g => `Llevas varias sesiones muy lejos del objetivo. Baja un peldaño dos semanas para coger fuerza y técnica, y vuelve: así se desatasca antes.`,
+  focus: g => `${durTxt(g.days)} y ${g.sessions} sesiones sin subir. Desde hoy va la primera en tus sesiones, con energía fresca. Técnica limpia y una repetición más que la última vez.`,
+};
+
 function stageGoals(si) {
+  const stuck = PG.stalledGoals(S);
   return si.goals.map(g => {
     const id = C.exerciseFor(S, g.track, g.level).id;
-    return `<div class="pgoal ${g.done ? 'done' : ''}" data-a="go" data-r="ex/${id}">
+    const sg = stuck.find(x => x.track === g.track);
+    return `<div class="pgoal ${g.done ? 'done' : ''} ${sg ? 'stuck' : ''}" data-a="go" data-r="ex/${id}">
       <div class="row between"><b>${TRACKS[g.track].icon} ${esc(g.target)}</b><span class="small ${g.done ? 'ok-txt' : 'muted'}">${g.done ? '✓ Conseguido' : `peldaño ${g.cur + 1} de ${g.level + 1}`}</span></div>
       <div class="bar"><i style="width:${Math.round(g.pct * 100)}%"></i></div>
-      ${g.done ? '' : `<div class="small muted">Ahora: ${esc(g.now)}</div>`}
-    </div>`;
+      ${g.done ? '' : `<div class="row between small muted"><span>Ahora: ${esc(g.now)}</span><span class="cp" title="Sesiones cumpliendo el checkpoint">${[0, 1].map(i => `<i class="${i < g.cp ? 'on' : ''}"></i>`).join('')} ${g.cp}/2</span></div>`}
+    </div>
+    ${sg ? `<div class="stall"><span class="stall-b">🦍</span><div><b class="small">${CH.COACH_NAME}: te has atascado en ${esc(TRACKS[g.track].name.toLowerCase())}</b><p class="small">${esc(STALL_TIP[sg.advice](sg))}</p>${sg.advice === 'deload' && S.levels[g.track] > 0 ? `<button class="btn ghost small" data-a="lvl" data-t="${g.track}" data-d="-1">▼ Bajar un peldaño</button>` : ''}</div></div>` : ''}`;
   }).join('');
 }
 
@@ -578,7 +607,16 @@ function vProgram() {
         <p class="muted">${esc(si.stage.intro)}</p>
         <b>Metas para desbloquear la siguiente etapa</b>
         ${stageGoals(si)}
-        <p class="small muted">Las metas se consiguen superando checkpoints: cumple el objetivo completo en 2 sesiones y subes al siguiente peldaño.</p>
+        ${(() => { const e = PG.stageEta(S); return e ? `<p class="small eta">⏱️ A tu ritmo, terminas esta etapa en <b>~${e.days < 14 ? `${Math.max(1, e.days)} días` : `${e.weeks} semanas`}</b>.</p>` : ''; })()}
+        <p class="small muted">Las metas se consiguen superando checkpoints: cumple el objetivo completo en 2 sesiones (los puntitos) y subes al siguiente peldaño.</p>
+      </section>`;
+  } else if (si && !si.finished) {
+    top = `${stagePath(si)}
+      <section class="card stage-now">
+        <div class="small accent">PROGRAMA EN PAUSA</div>
+        <h2>${si.stage.icon} ${esc(si.stage.name)}</h2>
+        <p class="muted">Lo dejaste en la etapa ${si.index + 1} de ${si.total}, con ${si.done}/${si.goals.length} metas. Al retomarlo sigues justo ahí, con tus niveles de ahora.</p>
+        <button class="btn primary big" data-a="program-start">Retomar · Etapa ${si.index + 1}: ${esc(si.stage.name)}</button>
       </section>`;
   } else {
     top = `<section class="card stage-now">
@@ -766,14 +804,17 @@ function vProfile() {
         if (!vs.length) return '<p class="small muted">Tu navegador no tiene voces en español instaladas. En el móvil, búscalas en Ajustes › Accesibilidad › Contenido leído (iPhone) o Ajustes › Texto a voz (Android).</p>';
         const rec = T.recommendedVoice();
         const cur = S.settings.voiceName || rec?.name;
+        const sorted = [...vs].sort((a, b) => (T.isNaturalVoice(b) - T.isNaturalVoice(a)) || a.name.localeCompare(b.name));
+        const custom = S.settings.voicePitch != null || S.settings.voiceRate != null || S.settings.voiceName;
         return `<label class="field">Voz de ${CH.COACH_NAME}
-          <select data-a-change="voice-name">${vs.map(v => `<option value="${esc(v.name)}" ${v.name === cur ? 'selected' : ''}>${esc(v.name)} · ${esc(v.lang)}${v.name === rec?.name ? ' (recomendada)' : ''}${T.isMaleVoice(v) ? ' ♂' : ''}</option>`).join('')}</select></label>
-          <label class="field">Tono: <span id="pitch-val">${pitchLabel(S.settings.voicePitch ?? 0.75)}</span>
-            <input type="range" min="0.4" max="1.2" step="0.05" value="${S.settings.voicePitch ?? 0.75}" data-a-change="voice-pitch" id="pitch-in"></label>
+          <select data-a-change="voice-name">${sorted.map(v => `<option value="${esc(v.name)}" ${v.name === cur ? 'selected' : ''}>${T.isNaturalVoice(v) ? '✨ ' : ''}${esc(v.name)} · ${esc(v.lang)}${v.name === rec?.name ? ' (recomendada)' : ''}${T.isMaleVoice(v) ? ' ♂' : ''}</option>`).join('')}</select></label>
+          <label class="field">Tono: <span id="pitch-val">${pitchLabel(S.settings.voicePitch ?? VOICE_PITCH)}</span>
+            <input type="range" min="0.7" max="1.2" step="0.05" value="${S.settings.voicePitch ?? VOICE_PITCH}" data-a-change="voice-pitch" id="pitch-in"></label>
           <label class="field">Velocidad
-            <input type="range" min="0.75" max="1.2" step="0.05" value="${S.settings.voiceRate ?? 0.95}" data-a-change="voice-rate"></label>
-          <button class="btn ghost small" data-a="voice-test">🔊 Probar la voz</button>
-          ${T.isMaleVoice(vs.find(v => v.name === cur)) ? '' : '<p class="small muted">No encuentro una voz masculina en tu móvil, así que bajo el tono de la que hay. Para una voz más de gorila, instala una voz masculina en español (p. ej. «Jorge» en iPhone: Ajustes › Accesibilidad › Contenido leído › Voces › Español).</p>'}`;
+            <input type="range" min="0.8" max="1.25" step="0.05" value="${S.settings.voiceRate ?? VOICE_RATE}" data-a-change="voice-rate"></label>
+          <div class="row"><button class="btn ghost small" data-a="voice-test">🔊 Probar la voz</button>${custom ? '<button class="btn ghost small" data-a="voice-reset">↺ Voz natural por defecto</button>' : ''}</div>
+          <p class="small muted">✨ = voz natural (neuronal). Las voces suenan más humanas a tono y velocidad normales.</p>
+          ${T.isNaturalVoice(vs.find(v => v.name === cur)) ? '' : `<p class="small muted">Tu dispositivo no tiene voces naturales en español, por eso suena algo robótica. Para mejorarla: en iPhone, Ajustes › Accesibilidad › Contenido leído › Voces › Español › descarga «Jorge (mejorada)». En Android, Ajustes › Texto a voz › Servicios de voz de Google › instala la voz de alta calidad en español. En ordenador, Microsoft Edge trae voces naturales («Alvaro Online (Natural)»).</p>`}`;
       })()}
       ${(() => {
         const info = CH.llmInfo();
@@ -1499,7 +1540,7 @@ const actions = {
   },
   discard: () => { S.active = null; persist(); go('home'); },
   begin: () => {
-    T.say('Vamos allá. Empezamos con el calentamiento.', voiceOn());
+    T.say(SP.line('start'), voiceOn());
     Object.assign(S.active, { started: true, startedAt: new Date().toISOString(), step: 0, phase: 'warmup', warm: {} });
     persist();
     go('run');
@@ -1536,7 +1577,8 @@ const actions = {
   'r-exit': () => { ui.routine = null; go('home'); },
   'an-run': () => runAnalysis(),
   'bz-open': () => openBruno(),
-  'voice-test': () => T.say(`¡Vamos, ${S.profile.name}! Soy Bruno. Una serie más, que tú puedes.`, true),
+  'voice-test': () => T.say(`¡Vamos, ${S.profile.name}! Soy Bruno. Venga, una serie más, que tú puedes.`, true),
+  'voice-reset': () => { delete S.settings.voicePitch; delete S.settings.voiceRate; delete S.settings.voiceName; persist(); applyVoice(); T.say('Así suena mi voz natural.', true); rerender(); },
   'bz-close': () => closeBruno(),
   'bz-view': el => { bz.view = el.dataset.v; renderBruno(); },
   'bz-ctx': el => ctxAnswer(el.dataset.k, el.dataset.v),
@@ -1632,9 +1674,11 @@ const actions = {
     persist(); rerender();
   },
   'program-start': () => {
+    const resumed = !!S.program;
     const r = PG.startProgram(S);
     persist();
     const si = PG.stageInfo(S);
+    if (resumed && !si.finished && !r.skipped) { toast(`▶️ Programa retomado: ${si.stage.icon} ${si.stage.name}.`); rerender(); return; }
     toast(si.finished ? '👑 Ya cumples todas las metas del programa.' : r.skipped ? `🗺️ Ya tenías superadas ${r.skipped} etapas: empiezas en ${si.stage.icon} ${si.stage.name}.` : '🗺️ Programa en marcha: etapa 1, Cimientos.');
     rerender();
   },
@@ -1783,11 +1827,11 @@ function tickRoutine(R) {
     if (el) el.innerHTML = `<small>Prepárate</small>${Math.ceil((R.prepEnd - now) / 1000)}`;
     return;
   }
-  if (!R.startBeeped) { R.startBeeped = true; beep(1); T.say('¡Ya!', voiceOn()); }
+  if (!R.startBeeped) { R.startBeeped = true; beep(1); T.say(SP.line('go'), voiceOn()); }
   const left = Math.max(0, Math.ceil((R.endAt - now) / 1000));
   if (el) el.innerHTML = `${left}<small>s</small>`;
   if (ring) ring.style.setProperty('--p', 1 - left / it.secs);
-  if (left === 3 && it.secs >= 15) speak('r3' + R.idx + R.set + R.side, 'Tres, dos, uno');
+  if (left === 3 && it.secs >= 15) speak('r3' + R.idx + R.set + R.side, SP.line('countdown'));
   if (now >= R.endAt) { beep(); routineAdvance(R); }
 }
 
@@ -1802,20 +1846,20 @@ function tick() {
     const left = Math.ceil((a.restEnd - Date.now()) / 1000);
     const rc = document.getElementById('rest-count');
     if (rc) rc.textContent = Math.max(0, left);
-    if (left === 10) speak('rest10-' + a.step, 'Diez segundos');
+    if (left === 10) speak('rest10-' + a.step, SP.line('rest10'));
     if (left <= 0) { beep(); a.phase = 'work'; persist(); render(); }
   }
   if (a.phase === 'work' && a.holdStart) {
     const now = Date.now();
     const hc = document.getElementById('hold-count');
     if (now < a.holdStart) { if (hc) hc.innerHTML = `<small>Prepárate</small>${Math.ceil((a.holdStart - now) / 1000)}`; return; }
-    if (!ui.startBeeped) { ui.startBeeped = true; beep(1); T.say('¡Ya!', voiceOn()); }
+    if (!ui.startBeeped) { ui.startBeeped = true; beep(1); T.say(SP.line('go'), voiceOn()); }
     const secs = Math.floor((now - a.holdStart) / 1000);
     const steps = C.buildSteps(a.session);
     const st = steps[a.step];
     const target = a.session.blocks[st.b].targets[st.s];
     if (hc) { hc.innerHTML = `${secs}<small>s</small>`; hc.parentElement.style.setProperty('--p', Math.min(1, secs / target)); }
-    if (!ui.beeped && secs >= target) { ui.beeped = true; beep(); T.say('¡Objetivo! Aguanta si puedes', voiceOn()); }
+    if (!ui.beeped && secs >= target) { ui.beeped = true; beep(); T.say(SP.line('target'), voiceOn()); }
   }
 }
 setInterval(tick, 250);

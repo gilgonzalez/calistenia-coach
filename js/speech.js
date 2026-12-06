@@ -1,0 +1,105 @@
+// Voz de Bruno: texto que suena hablado y elección de la voz más natural del dispositivo.
+// Sin dependencias del navegador: se prueba en Node.
+
+const NUM = ['cero', 'una', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez'];
+const ORD = ['primera', 'segunda', 'tercera', 'cuarta', 'quinta', 'sexta', 'séptima', 'octava', 'novena', 'décima'];
+export const ordinal = i => ORD[i] || `número ${i + 1}`;
+const num = n => NUM[n] || String(n);
+
+// Convierte texto de pantalla en texto para decir en voz alta
+export function naturalize(text) {
+  return String(text || '')
+    .replace(/\p{Extended_Pictographic}(️|‍\p{Extended_Pictographic})*/gu, '')
+    .replace(/[\u{1F1E6}-\u{1F1FF}️]/gu, '')
+    .replace(/\*\*|__|[*_`#]/g, '')
+    .replace(/[«»"“”]/g, '')
+    .replace(/\s*\(([^)]*)\)\s*/g, (m, inner) => (inner.trim() ? `, ${inner.trim()}, ` : ' '))
+    .replace(/\s*(→|->)\s*/g, ', ')
+    .replace(/(\d+)\s*[×x]\s*(\d+)/g, '$1 series de $2')
+    .replace(/(\d+)\s*-\s*(\d+)(?=\s*(g|kg|h|min|s|horas|días|semanas|minutos|segundos|reps|repeticiones)\b)/g, 'de $1 a $2')
+    .replace(/(\d+)\s*\/\s*(\d+)/g, '$1 de $2')
+    .replace(/(\d)\s*kg\b/g, '$1 kilos')
+    .replace(/(\d)\s*g\b/g, '$1 gramos')
+    .replace(/(\d)\s*h\b/g, '$1 horas')
+    .replace(/(\d)\s*min\b/g, '$1 minutos')
+    .replace(/(\d)\s*s\b/g, '$1 segundos')
+    .replace(/\breps\b/g, 'repeticiones')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/([,;:])(?=[,;:.!?])/g, '')
+    .replace(/,\s*$/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+// Trozos por frase (los navegadores cortan las frases largas y las pausas entre frases suenan más humanas)
+export function splitSpeech(text, max = 220) {
+  const t = String(text || '').trim();
+  if (!t) return [];
+  const sentences = t.match(/[^.!?¿¡]*[¿¡]?[^.!?]*[.!?]+|[^.!?]+$/g)?.map(s => s.trim()).filter(Boolean) || [t];
+  const out = [];
+  for (const s of sentences) {
+    const pieces = s.length <= max ? [s] : cut(s, max);
+    for (const p of pieces) {
+      const last = out[out.length - 1];
+      if (last && last.length < 40 && last.length + p.length + 1 <= max) out[out.length - 1] = `${last} ${p}`;
+      else out.push(p);
+    }
+  }
+  return out;
+}
+function cut(s, max) {
+  const out = [];
+  let cur = '';
+  for (const w of s.split(/(?<=[,;:])\s+|\s+/)) {
+    if (cur && cur.length + w.length + 1 > max) { out.push(cur); cur = w; } else cur = cur ? `${cur} ${w}` : w;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+// ---------- Elegir voz ----------
+const plain = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+// Voces neuronales/mejoradas: Edge «Online (Natural)», iOS «mejorada/premium», Android «network», Google
+const NATURAL = ['natural', 'neural', 'online', 'premium', 'enhanced', 'mejorada', 'network', 'wavenet', 'studio'];
+// Voces de novedad o sintetizadores antiguos que suenan robóticos
+const ROBOTIC = ['eddy', 'rocko', 'reed', 'grandpa', 'grandma', 'flo', 'sandy', 'shelley', 'compact', 'espeak', 'eloquence'];
+const MALE = ['alvaro', 'jorge', 'diego', 'juan', 'carlos', 'pablo', 'enrique', 'miguel', 'andres', 'antonio', 'raul', 'sergio', 'gerardo', 'jorge', 'male', 'hombre', 'masculin', 'es-es-x-eed', 'es-es-x-eef', 'es-us-x-esd', 'es-us-x-esf'];
+const FEMALE = ['elvira', 'monica', 'paulina', 'marisol', 'lucia', 'helena', 'laura', 'esperanza', 'sabina', 'isabela', 'francisca', 'soledad', 'angelica', 'dalia', 'female', 'mujer'];
+
+export const isMale = v => !!v && MALE.some(m => plain(`${v.name} ${v.voiceURI}`).includes(m)) && !FEMALE.some(f => plain(v.name).includes(f));
+
+export function voiceScore(v) {
+  const n = plain(`${v.name} ${v.voiceURI}`);
+  let s = 0;
+  if (NATURAL.some(k => n.includes(k))) s += 40;
+  else if (n.includes('google')) s += 25; // voces en red de Chrome: decentes
+  if (ROBOTIC.some(k => n.includes(k))) s -= 50;
+  if (isMale(v)) s += 10;
+  if (/^es[-_]es/i.test(v.lang || '')) s += 3;
+  if (n.includes('jorge')) s += 2;
+  return s;
+}
+
+// ---------- Frases del entreno ----------
+const variant = (opts, rnd) => opts[Math.floor(rnd() * opts.length) % opts.length];
+
+// Anuncio de una serie: { name, set (0..), sets, target, unit: 'reps'|'time', side?, prev? }
+export function setLine({ name, set, sets, target, unit, side, prev }, rnd = Math.random) {
+  const what = `${target} ${unit === 'time' ? 'segundos' : 'repeticiones'}${side ? ' por lado' : ''}`;
+  if (set === 0) {
+    const intro = sets > 1 ? `${num(sets)} series` : 'Una serie';
+    const memo = prev ? ` La última vez hiciste ${prev}${unit === 'time' ? ' segundos' : ''}; a por ello.` : '';
+    return `${name}. ${intro[0].toUpperCase()}${intro.slice(1)} de ${what}.${memo}`;
+  }
+  if (set === sets - 1) return variant([`Última serie. ${what}, con todo.`, `Vamos con la última: ${what}.`, `Última. ${what}, y terminas.`], rnd);
+  return variant([`${ordinal(set)[0].toUpperCase()}${ordinal(set).slice(1)} serie: ${what}.`, `Vamos con la ${ordinal(set)}. ${what}.`, `Serie ${set + 1} de ${sets}. ${what}.`], rnd);
+}
+
+export const lines = {
+  go: ['¡Ya!', '¡Vamos!', '¡Dale!'],
+  target: ['¡Objetivo cumplido! Si puedes, aguanta un poco más.', '¡Ahí está! Aguanta si puedes.', '¡Conseguido! Cada segundo extra suma.'],
+  rest10: ['Diez segundos. Prepárate.', 'Quedan diez segundos.', 'Diez segundos y seguimos.'],
+  countdown: ['Tres, dos, uno.'],
+  start: ['Vamos allá. Empezamos con el calentamiento.', 'Venga, a calentar primero.', 'Empezamos. Primero, calentamiento.'],
+};
+export const line = (key, rnd = Math.random) => variant(lines[key], rnd);

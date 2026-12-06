@@ -1,6 +1,7 @@
 // Capa de "entrenador personal": objetivo, revisión semanal, disposición diaria, consejos y voz.
 import { TRACKS, GOALS, TIPS } from './data.js';
 import { training, dayKey, daysBetween, exerciseFor, weekStreak } from './coach.js';
+import { naturalize, splitSpeech, voiceScore, isMale } from './speech.js';
 
 const weekStart = d => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return dayKey(x); };
 
@@ -79,32 +80,21 @@ export function tipOfDay() {
 }
 
 // ---------- Voz ----------
-// Bruno es un gorila: buscamos una voz masculina en español y la hacemos más grave.
-const MALE = ['jorge', 'diego', 'juan', 'carlos', 'pablo', 'enrique', 'miguel', 'alvaro', 'andres', 'antonio', 'raul', 'sergio', 'rocko', 'eddy', 'reed', 'grandpa', 'male', 'hombre', 'masculin', 'es-es-x-eed', 'es-es-x-eef', 'es-us-x-esd', 'es-us-x-esf'];
-const FEMALE = ['monica', 'paulina', 'marisol', 'lucia', 'helena', 'laura', 'elvira', 'esperanza', 'sabina', 'isabela', 'francisca', 'soledad', 'angelica', 'female', 'mujer', 'grandma', 'flo', 'sandy', 'shelley'];
-const plain = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-const prefs = { name: null, pitch: 0.75, rate: 0.95 };
+// Bruno habla con la voz más natural del dispositivo (neuronal/mejorada si existe, masculina si se puede),
+// a tono y velocidad normales: forzar el tono hacia abajo es lo que hace que suene a robot.
+const prefs = { name: null, pitch: 1, rate: 1 };
 export const configureVoice = p => { Object.assign(prefs, p || {}); voice = null; };
 
 export function spanishVoices() {
   if (typeof speechSynthesis === 'undefined') return [];
-  return speechSynthesis.getVoices().filter(v => v.lang?.toLowerCase().startsWith('es'));
+  return speechSynthesis.getVoices().filter(v => v.lang?.toLowerCase().replace('_', '-').startsWith('es'));
 }
-const score = v => {
-  const n = plain(`${v.name} ${v.voiceURI}`);
-  let s = 0;
-  if (MALE.some(m => n.includes(m))) s += 10;
-  if (FEMALE.some(f => n.includes(f))) s -= 10;
-  if (n.includes('jorge')) s += 3; // la voz masculina de España más común en iPhone/Mac
-  if (v.lang === 'es-ES' || v.lang === 'es_ES') s += 2;
-  if (v.localService) s += 1;
-  return s;
-};
 export function recommendedVoice() {
   const vs = spanishVoices();
-  return vs.length ? [...vs].sort((a, b) => score(b) - score(a))[0] : null;
+  return vs.length ? [...vs].sort((a, b) => voiceScore(b) - voiceScore(a))[0] : null;
 }
-export const isMaleVoice = v => v && score(v) >= 10;
+export const isMaleVoice = v => isMale(v);
+export const isNaturalVoice = v => !!v && voiceScore(v) >= 25;
 
 let voice = null;
 function pickVoice() {
@@ -117,21 +107,28 @@ const voiceListeners = new Set();
 export const onVoices = fn => voiceListeners.add(fn);
 if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = () => { voice = null; pickVoice(); voiceListeners.forEach(f => f()); };
 
+let talkId = 0;
 export function say(text, enabled = true) {
   if (!enabled || typeof speechSynthesis === 'undefined' || !text) return;
+  const parts = splitSpeech(naturalize(text));
+  if (!parts.length) return;
   try {
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'es-ES';
+    const id = ++talkId;
     const v = pickVoice();
-    if (v) { u.voice = v; u.lang = v.lang; }
-    // Si la voz no es claramente masculina, la bajamos un poco más
-    u.pitch = Math.max(0.1, prefs.pitch - (v && !isMaleVoice(v) ? 0.1 : 0));
-    u.rate = prefs.rate;
     // Bruno mueve la boca mientras habla
-    const talking = on => typeof document !== 'undefined' && document.body.classList.toggle('bruno-talking', on);
-    u.onstart = () => talking(true);
-    u.onend = u.onerror = () => talking(false);
-    speechSynthesis.speak(u);
+    const talking = on => typeof document !== 'undefined' && id === talkId && document.body.classList.toggle('bruno-talking', on);
+    parts.forEach((p, i) => {
+      const u = new SpeechSynthesisUtterance(p);
+      u.lang = v?.lang || 'es-ES';
+      if (v) u.voice = v;
+      u.pitch = prefs.pitch;
+      // un pelín más lento en frases largas, como al explicar algo
+      u.rate = prefs.rate * (p.length > 120 ? 0.97 : 1);
+      if (i === 0) u.onstart = () => talking(true);
+      if (i === parts.length - 1) u.onend = () => talking(false);
+      u.onerror = () => talking(false);
+      speechSynthesis.speak(u);
+    });
   } catch { /* sin voz */ }
 }
