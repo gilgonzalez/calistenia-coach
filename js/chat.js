@@ -295,7 +295,18 @@ export async function deleteLLM(modelId) {
   llm.state = 'idle'; llm.model = null; emit();
 }
 
+// La IA falló al responder: se descarta el motor para que «Reintentar» lo cargue de nuevo
+export function llmFailed(e) {
+  const eng = llm.engine;
+  llm.engine = null;
+  llm.state = 'error';
+  llm.err = `Falló al responder: ${e?.message || e}`.slice(0, 200);
+  emit();
+  try { eng?.unload?.()?.catch?.(() => {}); } catch { /* ya estaba roto */ }
+}
+
 export async function llmReply(st, history, onToken) {
+  if (!llm.engine) throw new Error('La IA no está cargada');
   // Ejemplos de estilo: a los modelos pequeños les ayuda mucho ver cómo habla Bruno
   const shots = [
     { role: 'user', content: '¿Puedo entrenar si he dormido poco?' },

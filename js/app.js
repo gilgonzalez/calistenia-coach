@@ -1234,7 +1234,7 @@ function llmCard() {
   if (info.state === 'unsupported') return '';
   if (info.state === 'loading') return `<div class="card llm"><b>🧠 ${S.settings.llmReady ? 'Despertando' : 'Descargando'} mi cerebro IA…</b>
     <div class="bar"><i id="llm-bar" style="width:${Math.round(info.progress * 100)}%"></i></div><div class="small muted" id="llm-text">${esc(info.text).slice(0, 110)}</div></div>`;
-  if (info.state === 'error') return `<div class="card llm"><b>🧠 No se pudo cargar la IA</b><p class="small warn-txt">${esc(info.err)}</p><button class="btn ghost small" data-a="llm-retry">Reintentar</button> <button class="btn ghost small" data-a="llm-delete">Quitar</button></div>`;
+  if (info.state === 'error') return `<div class="card llm"><b>🧠 ${/^Falló al responder/.test(info.err || "") ? "La IA se ha desconectado" : "No se pudo cargar la IA"}</b><p class="small warn-txt">${esc(info.err)}</p><button class="btn ghost small" data-a="llm-retry">Reintentar</button> <button class="btn ghost small" data-a="llm-delete">Quitar</button></div>`;
   if (S.settings.llm) return '';
   return `<details class="card llm"><summary>🧠 Actívame el cerebro IA para charlar de cualquier cosa</summary>
     <p class="small muted">Ya respondo al instante con tus datos y mi memoria. Con la IA podemos hablar libremente. Se descarga <b>una vez</b> y funciona <b>dentro de tu móvil, sin internet y sin enviar nada a ningún servidor</b>.</p>
@@ -1247,6 +1247,7 @@ function chatMsg(m, i) {
   return `<div class="msg bruno"><div class="bubble" ${m.pending ? 'id="msg-pending"' : ''}>
     ${m.pending && !m.text ? '<span class="typing"><i></i><i></i><i></i></span>' : `<span class="msg-text">${esc(m.text)}</span>`}
     ${m.learned?.length ? `<div class="learned">🧠 Me lo apunto: ${esc(m.learned.join('; '))}</div>` : ''}
+    ${m.err ? `<div class="small muted">Detalle: ${esc(m.err)}</div>` : ''}
     ${m.quick && !m.answered ? `<div class="quick">${m.quick.options.map(o => `<button data-a="bz-quick" data-i="${i}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>` : ''}
     ${m.action ? (m.action.go ? `<button class="btn primary small" data-a="bz-go" data-r="${m.action.go}">${esc(m.action.label)}</button>` : `<button class="btn primary small" data-a="${m.action.a}">${esc(m.action.label)}</button>`) : ''}
     ${m.link ? `<a class="yt" href="${m.link.href}" target="_blank" rel="noopener">${esc(m.link.label)}</a>` : ''}
@@ -1331,7 +1332,7 @@ async function brunoReply(compute, userText) {
     if (r) Object.assign(reply, r);
   } catch (e) {
     console.error(e);
-    Object.assign(reply, { text: 'Uf, me he quedado en blanco. Inténtalo otra vez.', mood: 'worried' });
+    Object.assign(reply, { text: 'Uf, me he quedado en blanco. Inténtalo otra vez.', mood: 'worried', err: String(e?.message || e).slice(0, 160) });
   }
   reply.pending = false;
   ui.chatBusy = false;
@@ -1352,8 +1353,15 @@ function sendChat(text) {
     if (rule) { await wait(400 + Math.min(800, rule.text.length * 3)); return { ...rule, learned }; }
     if (CH.llmState() === 'ready') {
       const hist = S.chat.filter(m => !m.pending).slice(-8);
-      const out = await CH.llmReply(S, hist, partial => { const el = document.getElementById('msg-pending'); if (el) { el.innerHTML = `<span class="msg-text">${esc(partial)}</span>`; scrollChat(); } });
-      return { text: out || 'Se me ha cruzado un cable. Pregúntamelo de otra forma.', mood: CH.moodOf(out), learned };
+      try {
+        const out = await CH.llmReply(S, hist, partial => { const el = document.getElementById('msg-pending'); if (el) { el.innerHTML = `<span class="msg-text">${esc(partial)}</span>`; scrollChat(); } });
+        return { text: out || 'Se me ha cruzado un cable. Pregúntamelo de otra forma.', mood: CH.moodOf(out), learned };
+      } catch (e) {
+        // La IA se ha roto (p. ej. el móvil liberó la GPU): se marca como caída para no fallar en cada mensaje
+        console.error(e);
+        CH.llmFailed(e);
+        return { text: 'Mi cerebro IA se ha desconectado. Pulsa «Reintentar» arriba para despertarlo; mientras, te respondo con lo que sé de memoria: pregúntame por tu entreno de hoy, tu objetivo, tu progreso o cómo se hace un ejercicio.', mood: 'worried', err: CH.llmInfo().err, learned };
+      }
     }
     await wait(450);
     if (learned.length) return { text: pick(['Entendido.', 'Tomo nota.', 'Vale, me lo quedo.']) + ' Lo tendré en cuenta para tus próximas sesiones.', mood: 'happy', learned };
