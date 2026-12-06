@@ -9,6 +9,9 @@ import { mascot, moodFor } from './mascot.js';
 import * as M from './memory.js';
 import * as C from './coach.js';
 import { load, save, exportData, parseImport, defaultState } from './store.js';
+import * as PG from './program.js';
+import { EXINFO, exInfo } from './exinfo.js';
+import { figureSVG, animateFigures } from './figure.js';
 
 let S = load();
 const ui = { ck: null, summary: null, testResult: null, test: {}, ob: null, cur: null, curKey: null, beeped: false, confirm: null, routine: null, an: null, editing: null, spoken: null, chatBusy: false, rec: null };
@@ -144,7 +147,7 @@ function barChart(bars, { h = 140, goal = null } = {}) {
 
 const nav = active => `
   <nav class="tabbar">
-    ${[['home', '🏠', 'Hoy'], ['progress', '🪜', 'Progreso'], ['tech', '📹', 'Técnica'], ['history', '📊', 'Historial'], ['medals', '🏅', 'Logros'], ['profile', '👤', 'Perfil']]
+    ${[['home', '🏠', 'Hoy'], ['program', '🗺️', 'Programa'], ['tech', '📹', 'Técnica'], ['history', '📊', 'Historial'], ['medals', '🏅', 'Logros'], ['profile', '👤', 'Perfil']]
       .map(([r, i, l]) => `<a href="#/${r}" class="${active === r ? 'on' : ''}"><span>${i}</span>${l}</a>`).join('')}
   </nav>`;
 
@@ -256,7 +259,20 @@ function vHome() {
       <p>${esc(review.verdict)}</p><p class="small accent">👉 ${esc(review.focus)}</p>
       <button class="btn ghost small" data-a="review-ok">Entendido</button>
     </section>` : ''}
-    ${gi ? (gi.general ? '' : `<section class="card goal" data-a="go" data-r="progress">
+    ${(() => {
+      const si = PG.stageInfo(S);
+      if (si?.active && !si.finished) {
+        const next = si.goals.filter(g => !g.done).sort((a, b) => b.pct - a.pct)[0];
+        return `<section class="card goal" data-a="go" data-r="program">
+          <div class="row between"><b>${si.stage.icon} Etapa ${si.index + 1}/${si.total} · ${esc(si.stage.name)}</b><span class="chev">›</span></div>
+          <div class="bar"><i style="width:${Math.round((si.done / si.goals.length) * 100)}%"></i></div>
+          <div class="small">${si.done}/${si.goals.length} metas${next ? ` · la más cerca: <b>${esc(next.target)}</b>` : ''}</div>
+        </section>`;
+      }
+      if (!S.program) return `<section class="card goal" data-a="go" data-r="program"><div class="row between"><b>🗺️ Programa por etapas</b><span class="chev">›</span></div><div class="muted small">Un camino paso a paso con metas que desbloquean ejercicios nuevos.</div></section>`;
+      return '';
+    })()}
+    ${S.program?.active && !PG.stageInfo(S).finished ? '' : gi ? (gi.general ? '' : `<section class="card goal" data-a="go" data-r="program">
       <div class="row between"><b>${gi.goal.icon} Objetivo: ${esc(gi.goal.name)}</b><span class="chev">›</span></div>
       ${gi.done ? '<p class="small ok-txt">¡Conseguido! Elige un nuevo objetivo en tu perfil.</p>' : `
       <div class="bar"><i style="width:${Math.round(gi.pct * 100)}%"></i></div>
@@ -384,7 +400,7 @@ function vRun() {
     ${b.cues.length ? `<b>Claves</b><ul>${b.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
     ${b.mistakes.length ? `<b>Errores comunes</b><ul class="bad">${b.mistakes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
     <button class="btn ghost small" data-a="skip-block">Saltar este ejercicio</button>
-  </details>`;
+  </details>${EXINFO[b.exId] ? `<button class="btn ghost small sheet-btn" data-a="sheet" data-id="${b.exId}">📋 Ver ficha ilustrada</button>` : ''}${ui.sheet ? `<div class="sheet-ov"><div class="sheet-bg" data-a="sheet-close"></div><div class="sheet">${exSheet(ui.sheet)}<button class="btn primary" data-a="sheet-close">Volver al entreno</button></div></div>` : ''}`;
 
   const exHead = `<div class="ex-head">
       <div class="muted small">${t ? `${t.icon} ${t.name} · nivel ${b.level + 1}` : '➕ Complemento'}${b.tag ? ` · <span class="accent">${esc(b.tag)}</span>` : ''}</div>
@@ -475,6 +491,7 @@ function finish() {
   const a = S.active;
   ui.summary = C.finishSession(S, a.session, a.startedAt);
   ui.summary.cooldown = a.session.cooldown;
+  ui.sheet = null;
   S.active = null;
   persist();
   keepAwake(false);
@@ -487,7 +504,7 @@ function vSummary() {
   const r = ui.summary;
   if (!r) { go('home'); return ''; }
   return page(`
-    <div class="hero small-hero"><div class="hero-icon">${r.levelUps.length ? '🚩' : r.perfect ? '✨' : '💪'}</div><h1>+${r.xp} XP</h1><p>${esc(r.verdict)}</p></div>
+    <div class="hero small-hero"><div class="hero-icon">${r.stageUps?.length ? '🏁' : r.levelUps.length ? '🔓' : r.perfect ? '✨' : '💪'}</div><h1>+${r.xp} XP</h1><p>${esc(r.verdict)}</p></div>
     <div class="stats">
       <div><b>${r.totals.duration}</b><span>min</span></div>
       <div><b>${r.totals.sets}</b><span>series</span></div>
@@ -496,9 +513,11 @@ function vSummary() {
     </div>
     ${r.rankUp ? `<section class="card celebrate"><b>${r.rankUp.icon} ¡Nuevo rango: ${r.rankUp.name}!</b></section>` : ''}
     ${r.prs?.map(x => `<section class="card celebrate pr"><b>🏆 Récord personal · ${esc(x.name)}</b><p class="small">${x.prev}${x.unit} → <b>${x.best}${x.unit}</b></p></section>`).join('') || ''}
-    ${r.levelUps.map(l => `<section class="card celebrate"><b>🚩 Checkpoint superado · ${TRACKS[l.track].name}</b><p class="small">${esc(l.from)} → <b>${esc(l.to)}</b></p></section>`).join('')}
+    ${(r.stageUps || []).map(st => `<section class="card celebrate stage-up"><div class="hero-icon">${st.icon}</div><b>🏁 ¡Etapa completada: ${esc(st.name)}!</b></section>`).join('')}
+    ${r.stageUps?.length ? (() => { const si = PG.stageInfo(S); return si.finished ? '<section class="card celebrate"><b>👑 Has terminado el programa completo.</b><p class="small">Lo que empezó con flexiones en la pared acaba en muscle-up. Enorme.</p></section>' : `<section class="card stage-now" data-a="go" data-r="program"><div class="small accent">SIGUIENTE ETAPA</div><b>${si.stage.icon} ${esc(si.stage.name)}</b><p class="small muted">${esc(si.stage.intro)}</p><ul class="plain small">${si.goals.map(g => `<li>${g.done ? '✓' : '🏁'} ${esc(g.target)}</li>`).join('')}</ul></section>`; })() : ''}
+    ${r.levelUps.map(l => { const ex = C.exerciseFor(S, l.track, l.level); const f = EXINFO[ex.id]; return `<section class="card celebrate unlock" data-a="go" data-r="ex/${ex.id}">${f ? figureSVG(f.pose, { animate: true, size: 110 }) : ''}<div><div class="small accent">🔓 DESBLOQUEADO · ${esc(TRACKS[l.track].name.toUpperCase())}</div><b>${esc(l.to)}</b><p class="small muted">Has superado ${esc(l.from)}. Toca para ver la ficha.</p></div></section>`; }).join('')}
     ${r.achievements.map(a => `<section class="card medal-new ${a.tier}"><span class="medal-ic">${a.icon}</span><div><b>Medalla: ${esc(a.name)}</b><div class="small muted">${esc(a.desc)}</div></div></section>`).join('')}
-    ${r.regressions.map(t => `<section class="card warn"><b>⚠️ ${TRACKS[t].name}: llevas 3 sesiones muy por debajo del objetivo.</b><p class="small">Bajar un nivel y dominarlo te hará llegar antes. Puedes hacerlo en Progreso.</p></section>`).join('')}
+    ${r.regressions.map(t => `<section class="card warn"><b>⚠️ ${TRACKS[t].name}: llevas 3 sesiones muy por debajo del objetivo.</b><p class="small">Bajar un peldaño y dominarlo te hará llegar antes. Puedes hacerlo en Programa.</p></section>`).join('')}
     <section class="card"><b>🧑‍🏫 Correcciones del coach</b>${r.corrections.map(c => `<p class="note"><span>${c.icon}</span>${esc(c.text)}</p>`).join('')}</section>
     <section class="card"><b>🧊 Vuelta a la calma</b><p class="small muted">5 minutos de estiramientos guiados con temporizador. Tu cuerpo te lo agradecerá mañana.</p>
       <button class="btn primary big" data-a="routine" data-k="cooldown">🧊 Empezar vuelta a la calma</button></section>
@@ -506,15 +525,78 @@ function vSummary() {
   `);
 }
 
-// ---------- Progreso ----------
+// ---------- Programa ----------
 
-function vProgress() {
+const exUnit = ex => (ex.type === 'time' ? ' s' : '');
+const doseTxt = ex => `${ex.sets} × ${ex.target}${exUnit(ex)}${ex.side ? ' por lado' : ''}`;
+
+function stagePath(si) {
+  return `<ol class="path">${PG.STAGES.map((st, i) => {
+    const cls = i < si.index ? 'done' : i === si.index && si.active ? 'now' : 'locked';
+    const mark = cls === 'done' ? '✓' : cls === 'now' ? st.icon : '🔒';
+    return `<li class="${cls}"><span class="node">${mark}</span><div><b>${esc(st.name)}</b>${cls === 'now' ? `<div class="small muted">${si.done}/${si.goals.length} metas</div>` : ''}</div></li>`;
+  }).join('')}</ol>`;
+}
+
+function stageGoals(si) {
+  return si.goals.map(g => {
+    const id = C.exerciseFor(S, g.track, g.level).id;
+    return `<div class="pgoal ${g.done ? 'done' : ''}" data-a="go" data-r="ex/${id}">
+      <div class="row between"><b>${TRACKS[g.track].icon} ${esc(g.target)}</b><span class="small ${g.done ? 'ok-txt' : 'muted'}">${g.done ? '✓ Conseguido' : `peldaño ${g.cur + 1} de ${g.level + 1}`}</span></div>
+      <div class="bar"><i style="width:${Math.round(g.pct * 100)}%"></i></div>
+      ${g.done ? '' : `<div class="small muted">Ahora: ${esc(g.now)}</div>`}
+    </div>`;
+  }).join('');
+}
+
+function ladderMap(t, si) {
+  const tr = TRACKS[t];
+  const lv = S.levels[t];
+  const goalLv = si?.active && !si.finished ? si.goals.find(g => g.track === t && !g.done)?.level : undefined;
+  return `<div class="rungs">${tr.levels.map((_, i) => {
+    const ex = C.exerciseFor(S, t, i);
+    const f = EXINFO[ex.id];
+    const cls = i < lv ? 'done' : i === lv ? 'now' : 'locked';
+    return `<button class="rung ${cls}" data-a="go" data-r="ex/${ex.id}">
+      ${f ? figureSVG(f.pose, { size: 84 }) : ''}
+      <span class="rn">${cls === 'done' ? '✓' : cls === 'locked' ? '🔒' : '▶'} ${i + 1}${i === goalLv ? ' 🏁' : ''}</span>
+      <span class="rname">${esc(ex.name)}</span>
+    </button>`;
+  }).join('')}</div>`;
+}
+
+function vProgram() {
+  const si = PG.stageInfo(S);
+  let top;
+  if (si?.active && si.finished) {
+    top = `<section class="card celebrate center"><div class="hero-icon">👑</div><b>Programa completado</b><p class="small">Has recorrido las 7 etapas. Sigue entrenando: el entrenador adaptativo continúa subiéndote de nivel.</p></section>${stagePath(si)}`;
+  } else if (si?.active) {
+    top = `${stagePath(si)}
+      <section class="card stage-now">
+        <div class="small accent">ETAPA ${si.index + 1} DE ${si.total}</div>
+        <h2>${si.stage.icon} ${esc(si.stage.name)}</h2>
+        <p class="muted">${esc(si.stage.intro)}</p>
+        <b>Metas para desbloquear la siguiente etapa</b>
+        ${stageGoals(si)}
+        <p class="small muted">Las metas se consiguen superando checkpoints: cumple el objetivo completo en 2 sesiones y subes al siguiente peldaño.</p>
+      </section>`;
+  } else {
+    top = `<section class="card stage-now">
+        <h2>🗺️ Programa por etapas</h2>
+        <p>Un camino de 7 etapas, de cero a muscle-up. Cada etapa tiene metas concretas; al conseguirlas desbloqueas ejercicios nuevos y la siguiente etapa.</p>
+        <ol class="path compact">${PG.STAGES.map(st => `<li class="locked"><span class="node">${st.icon}</span><b>${esc(st.name)}</b></li>`).join('')}</ol>
+        <p class="small muted">Si ya tienes nivel, empiezas directamente en tu etapa. Tus sesiones seguirán adaptándose a cómo llegas cada día.</p>
+        <button class="btn primary big" data-a="program-start">Empezar el programa</button>
+      </section>
+      ${(() => { const gi = T.goalInfo(S); if (!gi || gi.general) return ''; return `<section class="card goal"><b>${gi.goal.icon} Hoja de ruta: ${esc(gi.goal.name)}</b>
+        <ol class="ladder">${TRACKS[gi.goal.track].levels.slice(0, gi.goal.level + 1).map((l, i) => `<li class="${i < gi.cur ? 'done' : i === gi.cur ? 'now' : ''}">${i < gi.cur ? '✓' : i === gi.cur ? '▶' : i === gi.goal.level ? '🏁' : '○'} ${esc(C.exerciseFor(S, gi.goal.track, i).name)}</li>`).join('')}</ol>
+        ${gi.done ? '<p class="ok-txt">¡Objetivo conseguido!</p>' : `<p class="small">Estimado: <b>~${gi.etaWeeks} semanas</b>.</p>`}</section>`; })()}`;
+  }
   return page(`
-    <header class="top"><h1>Progreso</h1></header>
-    <p class="muted">Cada progresión tiene checkpoints: cumple el objetivo completo en <b>2 sesiones</b> (sin ir al fallo) y subes de nivel.</p>
-    ${(() => { const gi = T.goalInfo(S); if (!gi || gi.general) return ''; return `<section class="card goal"><b>${gi.goal.icon} Hoja de ruta: ${esc(gi.goal.name)}</b>
-      <ol class="ladder">${TRACKS[gi.goal.track].levels.slice(0, gi.goal.level + 1).map((l, i) => `<li class="${i < gi.cur ? 'done' : i === gi.cur ? 'now' : ''}">${i < gi.cur ? '✓' : i === gi.cur ? '▶' : i === gi.goal.level ? '🏁' : '○'} ${esc(C.exerciseFor(S, gi.goal.track, i).name)}</li>`).join('')}</ol>
-      ${gi.done ? '<p class="ok-txt">¡Objetivo conseguido!</p>' : `<p class="small">Estimado: <b>~${gi.etaWeeks} semanas</b>. El ritmo se recalcula con cada checkpoint que superas.</p>`}</section>`; })()}
+    <header class="top"><h1>Programa</h1></header>
+    ${top}
+    <h3 class="sec-title">Tus escaleras</h3>
+    <p class="muted small">Toca cualquier peldaño para ver su ficha. 🏁 marca la meta de tu etapa.</p>
     ${TRACK_ORDER.map(t => {
       const tr = TRACKS[t];
       const lv = S.levels[t];
@@ -522,20 +604,59 @@ function vProgress() {
       const prog = S.progress[t] || 0;
       const max = tr.levels.length;
       return `<section class="card track">
-        <div class="row between"><b>${tr.icon} ${tr.name}</b><span class="muted small">Nivel ${lv + 1}/${max}</span></div>
-        <div class="bar"><i style="width:${Math.round(((lv + 1) / max) * 100)}%"></i></div>
-        <div class="cur-ex"><b>${esc(ex.name)}</b><span class="muted small">Checkpoint: ${ex.sets} × ${ex.target}${ex.type === 'time' ? 's' : ''}${ex.side ? ' por lado' : ''}</span>
+        <div class="row between"><b>${tr.icon} ${tr.name}</b><span class="muted small">Peldaño ${lv + 1}/${max}</span></div>
+        <div class="cur-ex"><span class="small">Ahora: <b>${esc(ex.name)}</b> · checkpoint ${doseTxt(ex)}</span>
           <div class="cp">${[0, 1].map(i => `<i class="${i < prog ? 'on' : ''}"></i>`).join('')}<span class="small muted">${prog}/2 sesiones</span></div>
           ${ex.isAlt ? `<div class="small warn-txt">Variante sin ${EQUIP_LABEL[ex.needs]}. Con el material adecuado: ${esc(tr.levels[lv].name)}.</div>` : ''}
-          ${(S.struggle[t] || 0) >= 3 ? '<div class="small warn-txt">Llevas varias sesiones lejos del objetivo. Considera bajar un nivel.</div>' : ''}
+          ${(S.struggle[t] || 0) >= 3 ? '<div class="small warn-txt">Llevas varias sesiones lejos del objetivo. Considera bajar un peldaño.</div>' : ''}
         </div>
-        <details><summary>Ver la escalera completa</summary>
-          <ol class="ladder">${tr.levels.map((l, i) => `<li class="${i < lv ? 'done' : i === lv ? 'now' : ''}">${i < lv ? '✓' : i === lv ? '▶' : '○'} ${esc(l.name)} <span class="muted small">${l.sets}×${l.target}${l.type === 'time' ? 's' : ''}</span>${l.milestone ? ' 🏆' : ''}</li>`).join('')}</ol>
-          <div class="row"><button class="btn ghost small" data-a="lvl" data-t="${t}" data-d="-1" ${lv === 0 ? 'disabled' : ''}>▼ Bajar nivel</button><button class="btn ghost small" data-a="lvl" data-t="${t}" data-d="1" ${lv === max - 1 ? 'disabled' : ''}>▲ Subir nivel</button></div>
+        ${ladderMap(t, si)}
+        <details><summary class="small muted">Ajustar el peldaño a mano</summary>
+          <div class="row"><button class="btn ghost small" data-a="lvl" data-t="${t}" data-d="-1" ${lv === 0 ? 'disabled' : ''}>▼ Bajar</button><button class="btn ghost small" data-a="lvl" data-t="${t}" data-d="1" ${lv === max - 1 ? 'disabled' : ''}>▲ Subir</button></div>
         </details>
       </section>`;
     }).join('')}
-  `, 'progress');
+  `, 'program');
+}
+
+// Ficha de ejercicio (vista completa o panel durante el entreno)
+function exSheet(id) {
+  const i = exInfo(id);
+  if (!i) return '';
+  const tr = TRACKS[i.track];
+  const lv = S.levels[i.track];
+  const state = i.index < lv ? 'done' : i.index === lv ? 'now' : 'locked';
+  const chip = { done: '<span class="chip ok">✓ Superado</span>', now: '<span class="chip acc">▶ Tu peldaño</span>', locked: '<span class="chip">🔒 Bloqueado</span>' }[state];
+  const pr = S.prs?.[id]?.best;
+  const lp = C.lastPerf(S, id, i.name);
+  const tip = i.tip || i.cues[0];
+  const err = i.mistakes[0];
+  return `<article class="sheet-card">
+    <div class="ex-kicker">${tr.icon} ${esc(tr.name.toUpperCase())} · PELDAÑO ${i.index + 1}${i.isAlt ? ' · SIN MATERIAL' : ''} ${chip}</div>
+    <h2>${esc(i.name)}</h2>
+    ${state === 'locked' ? `<p class="lock-note">🔒 Se desbloquea al superar <b>${esc(C.exerciseFor(S, i.track, i.index - 1).name)}</b>. Puedes mirarla para saber lo que viene.</p>` : ''}
+    <div class="ex-hero">${i.pose ? figureSVG(i.pose, { animate: true, cls: 'fig-big' }) : ''}</div>
+    ${i.aim ? `<div class="aim"><span>OBJETIVO</span>${esc(i.aim)}</div>` : ''}
+    <table class="dose"><tr><th colspan="2">Dosis</th></tr>
+      <tr><td>Series</td><td>${i.sets}</td></tr>
+      <tr><td>${i.type === 'time' ? 'Tiempo' : 'Reps'}</td><td>${i.target}${exUnit(i)}${i.side ? ' por lado' : ''}</td></tr>
+      <tr><td>Descanso</td><td>${i.type === 'time' ? '60 s' : '90 s'}</td></tr>
+      <tr><td>Sube si</td><td>2 sesiones seguidas cumpliendo ${i.sets} × ${i.target}${exUnit(i)} sin ir al fallo</td></tr></table>
+    ${i.steps?.length ? `<b class="sub">Paso a paso</b><ol class="steps">${i.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : i.desc ? `<p>${esc(i.desc)}</p>` : ''}
+    ${tip ? `<div class="box tip"><b>✓ Consejo</b><p>${esc(tip)}</p>${i.cues.length > 1 ? `<ul>${i.cues.slice(1).map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}</div>` : ''}
+    ${err || i.fix ? `<div class="box err"><b>! Error frecuente${err ? ` — ${esc(err)}` : ''}</b>${i.fix ? `<p>${esc(i.fix)}</p>` : ''}</div>` : ''}
+    ${i.variant ? `<div class="box var"><b>Variante</b> · ${esc(i.variant)}</div>` : ''}
+    ${pr || lp ? `<div class="box mine"><b>Tus marcas</b><p>${pr ? `🏆 Récord: <b>${pr}${exUnit(i)}</b>` : ''}${pr && lp ? ' · ' : ''}${lp ? `Última vez (${fmtDate(lp.date)}): ${lp.logs.join(' · ')}${exUnit(i)}` : ''}</p></div>` : ''}
+    <div class="row center">${ytLink(i, id)}${P.ANALYSIS[id] ? `<a class="yt" href="#/analyze/${id}">📹 Analizar mi técnica</a>` : ''}</div>
+  </article>`;
+}
+
+function vExercise(id) {
+  if (!exInfo(id)) { go('program'); return ''; }
+  return page(`
+    <header class="top"><button class="back" data-a="go" data-r="program">‹</button><h2>Ficha</h2></header>
+    ${exSheet(id)}
+  `, 'program');
 }
 
 // ---------- Historial ----------
@@ -610,6 +731,9 @@ function vProfile() {
   const td = C.testDue(S);
   return page(`
     <header class="top"><h1>${esc(p.name)}</h1></header>
+    ${S.program?.active ? `<section class="card"><div class="row between"><b>🗺️ Programa por etapas</b><span class="muted small">Etapa ${Math.min(S.program.stage + 1, PG.STAGES.length)}/${PG.STAGES.length}</span></div>
+      <p class="muted small">Si lo dejas, conservas tus niveles y etapas completadas; tus sesiones vuelven a la rotación normal.</p>
+      <button class="btn ghost small" data-a="program-stop">${ui.confirm === 'prog' ? '¿Seguro? Toca otra vez' : 'Salir del programa'}</button></section>` : ''}
     <section class="card">
       <div class="row between"><b>📏 Evaluaciones</b><button class="btn primary small" data-a="go" data-r="test">${td.due ? 'Hacer ahora' : 'Repetir'}</button></div>
       <p class="muted small">${td.due ? 'Toca evaluación.' : `Próxima en ${-td.days} días. Cada 4 semanas.`}</p>
@@ -1301,7 +1425,7 @@ document.body.insertAdjacentHTML('beforeend', `
 // ---------- Router ----------
 
 const VIEWS = {
-  home: vHome, checkin: vCheckin, preview: vPreview, run: vRun, summary: vSummary, progress: vProgress, history: vHistory,
+  home: vHome, checkin: vCheckin, preview: vPreview, run: vRun, summary: vSummary, program: vProgram, progress: vProgram, ex: vExercise, history: vHistory,
   workout: vWorkout, medals: vMedals, profile: vProfile, test: vTest, 'test-result': vTestResult, mobility: vMobility,
   routine: vRoutine, tech: vTech, analyze: vAnalyze,
   chat: () => { setTimeout(() => { history.replaceState(null, '', '#/home'); render(); openBruno(); }); return ''; },
@@ -1311,13 +1435,22 @@ function render() {
   const [name, arg] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
   let html;
   if (!S.profile) html = vOnboarding();
-  else if (S.active?.started && name !== 'run' && name !== 'home' && !['progress', 'history', 'medals', 'profile', 'workout', 'tech', 'analyze', 'chat'].includes(name)) { go('run'); return; }
+  else if (S.active?.started && name !== 'run' && name !== 'home' && !['program', 'progress', 'ex', 'history', 'medals', 'profile', 'workout', 'tech', 'analyze', 'chat'].includes(name)) { go('run'); return; }
   else html = (VIEWS[name] || vHome)(arg);
-  if (html) { $app.innerHTML = html; }
+  if (html) { $app.innerHTML = html; animateFigures($app); $app.querySelectorAll('.rungs').forEach(r => { const n = r.querySelector('.rung.now'); if (n) r.scrollLeft = Math.max(0, n.offsetLeft - r.offsetLeft - 120); }); }
   if (name === 'summary' && ui.summary && !ui.summary.celebrated) {
     ui.summary.celebrated = true;
-    if (ui.summary.levelUps.length || ui.summary.prs?.length || ui.summary.rankUp || ui.summary.perfect) setTimeout(confetti, 250);
-    T.say(`Entreno terminado. ${ui.summary.verdict}`, voiceOn());
+    const su = ui.summary.stageUps || [];
+    if (su.length || ui.summary.levelUps.length || ui.summary.prs?.length || ui.summary.rankUp || ui.summary.perfect) setTimeout(confetti, 250);
+    if (su.length) {
+      const si = PG.stageInfo(S);
+      const next = si.finished ? 'Has terminado el programa entero.' : `Ahora empieza la etapa ${si.index + 1}: ${si.stage.name}.`;
+      bzPush({ role: 'bruno', mood: 'proud', text: `¡Etapa ${su.map(x => x.name).join(' y ')} completada, ${S.profile.name}! ${next} Esto es progreso de verdad.` });
+      persist();
+      T.say(`¡Etapa completada! ${su.map(x => x.name).join(' y ')}. ${next}`, voiceOn());
+    } else if (ui.summary.levelUps.length) {
+      T.say(`Entreno terminado. Has desbloqueado ${ui.summary.levelUps.map(l => l.to).join(' y ')}.`, voiceOn());
+    } else T.say(`Entreno terminado. ${ui.summary.verdict}`, voiceOn());
   }
   if (name !== 'run' && name !== 'routine') keepAwake(false);
   if (name === 'analyze') setupOverlay();
@@ -1494,8 +1627,23 @@ const actions = {
     const t = el.dataset.t, d = +el.dataset.d;
     S.levels[t] = Math.max(0, Math.min(TRACKS[t].levels.length - 1, S.levels[t] + d));
     S.progress[t] = 0; S.struggle[t] = 0;
+    const ups = PG.checkStage(S);
+    if (ups.length) toast(`🏁 Etapa completada: ${ups.map(x => x.name).join(', ')}`);
     persist(); rerender();
   },
+  'program-start': () => {
+    const r = PG.startProgram(S);
+    persist();
+    const si = PG.stageInfo(S);
+    toast(si.finished ? '👑 Ya cumples todas las metas del programa.' : r.skipped ? `🗺️ Ya tenías superadas ${r.skipped} etapas: empiezas en ${si.stage.icon} ${si.stage.name}.` : '🗺️ Programa en marcha: etapa 1, Cimientos.');
+    rerender();
+  },
+  'program-stop': () => {
+    if (ui.confirm !== 'prog') { ui.confirm = 'prog'; rerender(); return; }
+    ui.confirm = null; PG.stopProgram(S); persist(); toast('Programa en pausa. Puedes retomarlo desde Programa.'); rerender();
+  },
+  sheet: el => { ui.sheet = el.dataset.id; rerender(); },
+  'sheet-close': () => { ui.sheet = null; rerender(); },
   day: el => {
     const v = +el.dataset.v;
     const days = S.profile.trainingDays;
