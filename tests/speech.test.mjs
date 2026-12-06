@@ -84,3 +84,23 @@ test('entrenadora: a igual calidad se prefiere voz femenina', () => {
   assert.ok(voiceScore(alvaro) > voiceScore(elvira));
   assert.ok(voiceScore(elvira, true) > voiceScore(alvaro, true));
 });
+
+test('cada mascota elige la voz de su acento y género, sin sacrificar naturalidad', async () => {
+  const { bestVoice } = await import('../js/speech.js');
+  const v = (name, lang) => ({ name, lang, voiceURI: name });
+  const vs = [
+    v('Microsoft Alvaro Online (Natural) - Spanish (Spain)', 'es-ES'),
+    v('Microsoft Elvira Online (Natural) - Spanish (Spain)', 'es-ES'),
+    v('Microsoft Jorge Online (Natural) - Spanish (Mexico)', 'es-MX'),
+    v('Microsoft Dalia Online (Natural) - Spanish (Mexico)', 'es-MX'),
+    v('Microsoft Tomas Online (Natural) - Spanish (Argentina)', 'es-AR'),
+    v('Eddy (español (México))', 'es-MX'),
+  ];
+  assert.equal(bestVoice(vs, { female: false, langs: ['es-MX'] }).name, vs[2].name);
+  assert.equal(bestVoice(vs, { female: true, langs: ['es-MX'] }).name, vs[3].name);
+  assert.equal(bestVoice(vs, { female: false, langs: ['es-AR'] }).name, vs[4].name);
+  assert.equal(bestVoice(vs, { female: true, langs: ['es-ES'] }).name, vs[1].name);
+  // sin voz natural del acento pedido, mejor una natural de otro acento que una robótica
+  assert.equal(bestVoice([vs[0], vs[5]], { female: false, langs: ['es-MX'] }).name, vs[0].name);
+  assert.equal(bestVoice([], { langs: ['es-ES'] }), null);
+});

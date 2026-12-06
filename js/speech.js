@@ -74,8 +74,8 @@ const plain = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-�
 const NATURAL = ['natural', 'neural', 'online', 'premium', 'enhanced', 'mejorada', 'network', 'wavenet', 'studio'];
 // Voces de novedad o sintetizadores antiguos que suenan robóticos
 const ROBOTIC = ['eddy', 'rocko', 'reed', 'grandpa', 'grandma', 'flo', 'sandy', 'shelley', 'compact', 'espeak', 'eloquence'];
-const MALE = ['alvaro', 'jorge', 'diego', 'juan', 'carlos', 'pablo', 'enrique', 'miguel', 'andres', 'antonio', 'raul', 'sergio', 'gerardo', 'jorge', 'male', 'hombre', 'masculin', 'es-es-x-eed', 'es-es-x-eef', 'es-us-x-esd', 'es-us-x-esf'];
-const FEMALE = ['elvira', 'monica', 'paulina', 'marisol', 'lucia', 'helena', 'laura', 'esperanza', 'sabina', 'isabela', 'francisca', 'soledad', 'angelica', 'dalia', 'female', 'mujer'];
+const MALE = ['tomas', 'gonzalo', 'alonso', 'arnau', 'dario', 'emilio', 'federico', 'gerardo', 'alvaro', 'jorge', 'diego', 'juan', 'carlos', 'pablo', 'enrique', 'miguel', 'andres', 'antonio', 'raul', 'sergio', 'gerardo', 'jorge', 'male', 'hombre', 'masculin', 'es-es-x-eed', 'es-es-x-eef', 'es-us-x-esd', 'es-us-x-esf'];
+const FEMALE = ['elena', 'ximena', 'salome', 'paloma', 'camila', 'valentina', 'renata', 'catalina', 'elvira', 'monica', 'paulina', 'marisol', 'lucia', 'helena', 'laura', 'esperanza', 'sabina', 'isabela', 'francisca', 'soledad', 'angelica', 'dalia', 'female', 'mujer'];
 
 export function isMale(v) {
   if (!v) return false;
@@ -87,16 +87,24 @@ export function isMale(v) {
 export const isFemale = v => !!v && FEMALE.some(f => plain(`${v.name} ${v.voiceURI}`).includes(f));
 
 // female: el entrenador elegido es entrenadora (Raya, Kira): a igual calidad, voz femenina
-export function voiceScore(v, female = false) {
+export function voiceScore(v, female = false, langs = null) {
   const n = plain(`${v.name} ${v.voiceURI}`);
   let s = 0;
   if (NATURAL.some(k => n.includes(k))) s += 40;
   else if (n.includes('google')) s += 25; // voces en red de Chrome: decentes
   if (ROBOTIC.some(k => n.includes(k))) s -= 50;
   if (female ? isFemale(v) : isMale(v)) s += 10;
-  if (/^es[-_]es/i.test(v.lang || '')) s += 3;
-  if (n.includes('jorge')) s += 2;
+  const lang = String(v.lang || '').replace('_', '-').toLowerCase();
+  const li = (langs || ['es-ES']).findIndex(l => lang === l.toLowerCase());
+  if (li === 0) s += 12; else if (li > 0) s += 6;
+  else if (lang === 'es-es') s += 2;
   return s;
+}
+
+// La mejor voz para una mascota: { female, langs }. La naturalidad pesa más que el acento.
+export function bestVoice(voices, { female = false, langs = ['es-ES'] } = {}) {
+  if (!voices?.length) return null;
+  return [...voices].sort((a, b) => voiceScore(b, female, langs) - voiceScore(a, female, langs))[0];
 }
 
 // ---------- Frases del entreno ----------

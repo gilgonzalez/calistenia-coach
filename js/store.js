@@ -22,9 +22,10 @@ export const defaultState = () => ({
 
 // Voz v2: los ajustes antiguos (tono forzado a grave, voces robóticas) se reinician una vez
 function migrate(s) {
-  if ((s.settings.voiceV || 1) < 2) {
+  if ((s.settings.voiceV || 1) < 3) {
+    // v3: cada mascota tiene su voz; solo queda la velocidad (voiceSpeed) a gusto del usuario
     delete s.settings.voicePitch; delete s.settings.voiceRate; delete s.settings.voiceName;
-    s.settings.voiceV = 2;
+    s.settings.voiceV = 3;
   }
   return s;
 }

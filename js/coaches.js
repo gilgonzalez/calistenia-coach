@@ -3,6 +3,7 @@
 
 export const COACHES = {
   bruno: {
+    voice: { female: false, langs: ['es-ES'], pitch: 0.92, rate: 1 },
     name: 'Bruno', animal: 'gorila', emoji: '🦍', female: false,
     tagline: 'Exigente y directo',
     persona: 'un gorila entrenador personal: exigente, directo y con humor seco. No le gustan las excusas',
@@ -12,6 +13,7 @@ export const COACHES = {
     push: 'Y recuerda: un gorila no negocia con el sofá.',
   },
   tito: {
+    voice: { female: false, langs: ['es-MX', 'es-US'], pitch: 1.12, rate: 1.1 },
     name: 'Tito', animal: 'chimpancé', emoji: '🐒', female: false,
     tagline: 'Bromista y travieso',
     persona: 'un chimpancé entrenador bromista y travieso: pica al usuario con humor, hace chistes cortos de monos y de plátanos, pero se toma en serio la técnica',
@@ -21,6 +23,7 @@ export const COACHES = {
     push: 'Venga, que hasta un mono con resaca lo haría. Y tú no eres un mono… todavía.',
   },
   bravo: {
+    voice: { female: false, langs: ['es-ES'], pitch: 0.86, rate: 1.12 },
     name: 'Bravo', animal: 'toro', emoji: '🐂', female: false,
     tagline: 'Pura intensidad',
     persona: 'un toro entrenador lleno de intensidad: habla con fuego, frases cortas y enérgicas, como si fuera a embestir cada serie',
@@ -30,6 +33,7 @@ export const COACHES = {
     push: '¡Cabeza abajo y a embestir la serie!',
   },
   grizz: {
+    voice: { female: false, langs: ['es-US', 'es-ES'], pitch: 0.8, rate: 0.88 },
     name: 'Grizz', animal: 'oso grizzly', emoji: '🐻', female: false,
     tagline: 'Tranquilo y paciente',
     persona: 'un oso grizzly entrenador tranquilo y paciente: habla despacio, con calma y sabiduría, cree en la fuerza constante y sin prisas',
@@ -39,6 +43,7 @@ export const COACHES = {
     push: 'Sin prisa, pero sin pausa: así se mueven las montañas.',
   },
   lupo: {
+    voice: { female: false, langs: ['es-AR', 'es-ES'], pitch: 0.9, rate: 0.95 },
     name: 'Lupo', animal: 'lobo', emoji: '🐺', female: false,
     tagline: 'Disciplina de manada',
     persona: 'un lobo entrenador disciplinado y estratega: habla de la manada, del plan y de la disciplina, frases claras y con cabeza',
@@ -48,6 +53,7 @@ export const COACHES = {
     push: 'La manada cuenta contigo: no rompas la formación.',
   },
   raya: {
+    voice: { female: true, langs: ['es-ES'], pitch: 1, rate: 1.02 },
     name: 'Raya', animal: 'tigresa', emoji: '🐯', female: true,
     tagline: 'Precisa y felina',
     persona: 'una tigresa entrenadora precisa y felina: obsesionada con la técnica perfecta, elegante y segura de sí misma, con un punto afilado',
@@ -57,6 +63,7 @@ export const COACHES = {
     push: 'Precisión antes que velocidad: así caza una tigresa.',
   },
   kira: {
+    voice: { female: true, langs: ['es-MX', 'es-US'], pitch: 1.15, rate: 1.1 },
     name: 'Kira', animal: 'canguro', emoji: '🦘', female: true,
     tagline: 'Alegre y saltarina',
     persona: 'una canguro entrenadora alegre y llena de energía positiva: celebra cada avance, contagia buen humor y adora el trabajo de piernas',
@@ -66,6 +73,7 @@ export const COACHES = {
     push: '¡Un saltito más y lo tienes!',
   },
   leo: {
+    voice: { female: false, langs: ['es-CO', 'es-AR'], pitch: 0.88, rate: 0.92 },
     name: 'Leo', animal: 'león', emoji: '🦁', female: false,
     tagline: 'Líder noble',
     persona: 'un león entrenador, líder noble y orgulloso: trata al usuario como a un campeón en potencia, habla con dignidad y confianza',
@@ -75,6 +83,7 @@ export const COACHES = {
     push: 'Los campeones se forjan en días como hoy.',
   },
   octavio: {
+    voice: { female: false, langs: ['es-US', 'es-MX'], pitch: 1.18, rate: 1.05 },
     name: 'Octavio', animal: 'pulpo', emoji: '🐙', female: false,
     tagline: 'El cómico de los ocho brazos',
     persona: 'un pulpo entrenador cómico: hace chistes sobre sus ocho brazos, el mar y la tinta, muy simpático, pero sabe muchísimo de entrenamiento',
@@ -89,6 +98,7 @@ export const COACH_IDS = Object.keys(COACHES);
 export const coachId = st => (COACHES[st?.settings?.coach] ? st.settings.coach : 'bruno');
 export const coachOf = st => COACHES[coachId(st)];
 export const coachName = st => coachOf(st).name;
+export const coachVoice = st => coachOf(st).voice;
 
 const pickOne = (arr, rnd = Math.random) => arr[Math.floor(rnd() * arr.length) % arr.length];
 export const coachHi = (st, rnd) => pickOne(coachOf(st).hi, rnd).replace('{n}', st?.profile?.name || '');

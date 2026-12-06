@@ -41,12 +41,9 @@ const lastAnalysis = exId => [...(S.analyses || [])].reverse().find(a => a.exId 
 // ---------- Utilidades de UI ----------
 
 const voiceOn = () => S.settings.voice !== false;
-const pitchLabel = p => (p <= 0.6 ? 'muy grave' : p <= 0.85 ? 'grave' : p <= 1.05 ? 'normal' : 'agudo');
-// Voz v2: tono y velocidad naturales y voz elegida por calidad. Los ajustes antiguos (tono forzado a grave,
-// voces robóticas recomendadas) se reinician una vez.
+// Voz v3: cada mascota tiene su voz (género, acento, tono y velocidad); el usuario solo ajusta la velocidad.
 // (la migración de ajustes vive en store.js y también se aplica al importar copias)
-const VOICE_PITCH = 1, VOICE_RATE = 1;
-const applyVoice = () => T.configureVoice({ name: S.settings.voiceName || null, pitch: S.settings.voicePitch ?? VOICE_PITCH, rate: S.settings.voiceRate ?? VOICE_RATE, female: CO.coachOf(S).female });
+const applyVoice = () => { const v = CO.coachVoice(S); T.configureVoice({ ...v, speed: S.settings.voiceSpeed || 1 }); };
 applyVoice();
 // Habla una sola vez por clave (evita repetir en cada re-render)
 function speak(key, text) {
@@ -813,19 +810,13 @@ function vProfile() {
       ${(() => {
         const vs = T.spanishVoices();
         if (!vs.length) return '<p class="small muted">Tu navegador no tiene voces en español instaladas. En el móvil, búscalas en Ajustes › Accesibilidad › Contenido leído (iPhone) o Ajustes › Texto a voz (Android).</p>';
-        const rec = T.recommendedVoice();
-        const cur = S.settings.voiceName || rec?.name;
-        const sorted = [...vs].sort((a, b) => (T.isNaturalVoice(b) - T.isNaturalVoice(a)) || a.name.localeCompare(b.name));
-        const custom = S.settings.voicePitch != null || S.settings.voiceRate != null || S.settings.voiceName;
-        return `<label class="field">Voz de ${CH.coachName(S)}
-          <select data-a-change="voice-name">${sorted.map(v => `<option value="${esc(v.name)}" ${v.name === cur ? 'selected' : ''}>${T.isNaturalVoice(v) ? '✨ ' : ''}${esc(v.name)} · ${esc(v.lang)}${v.name === rec?.name ? ' (recomendada)' : ''}${T.isMaleVoice(v) ? ' ♂' : ''}</option>`).join('')}</select></label>
-          <label class="field">Tono: <span id="pitch-val">${pitchLabel(S.settings.voicePitch ?? VOICE_PITCH)}</span>
-            <input type="range" min="0.7" max="1.2" step="0.05" value="${S.settings.voicePitch ?? VOICE_PITCH}" data-a-change="voice-pitch" id="pitch-in"></label>
-          <label class="field">Velocidad
-            <input type="range" min="0.8" max="1.25" step="0.05" value="${S.settings.voiceRate ?? VOICE_RATE}" data-a-change="voice-rate"></label>
-          <div class="row"><button class="btn ghost small" data-a="voice-test">🔊 Probar la voz</button>${custom ? '<button class="btn ghost small" data-a="voice-reset">↺ Voz natural por defecto</button>' : ''}</div>
-          <p class="small muted">✨ = voz natural (neuronal). Las voces suenan más humanas a tono y velocidad normales.</p>
-          ${T.isNaturalVoice(vs.find(v => v.name === cur)) ? '' : `<p class="small muted">Tu dispositivo no tiene voces naturales en español, por eso suena algo robótica. Para mejorarla: en iPhone, Ajustes › Accesibilidad › Contenido leído › Voces › Español › descarga «Jorge (mejorada)». En Android, Ajustes › Texto a voz › Servicios de voz de Google › instala la voz de alta calidad en español. En ordenador, Microsoft Edge trae voces naturales («Alvaro Online (Natural)»).</p>`}`;
+        const cur = T.recommendedVoice();
+        const sp = S.settings.voiceSpeed || 1;
+        return `<p class="small muted">${CH.coachName(S)} tiene su propia voz, a juego con su carácter.${cur ? ` En este dispositivo suena con «${esc(cur.name.replace(/^Microsoft |^Google /, '').replace(/ - .*$/, ''))}».` : ''}</p>
+          <label class="field">Velocidad: <span id="speed-val">${sp < 0.95 ? 'más lenta' : sp > 1.05 ? 'más rápida' : 'la suya'}</span>
+            <input type="range" min="0.75" max="1.3" step="0.05" value="${sp}" data-a-change="voice-speed"></label>
+          <div class="row"><button class="btn ghost small" data-a="voice-test">🔊 Probar la voz</button></div>
+          ${T.isNaturalVoice(cur) ? '' : `<p class="small muted">Tu dispositivo no tiene voces naturales en español, por eso suena algo robótica. Para mejorarla: en iPhone, Ajustes › Accesibilidad › Contenido leído › Voces › Español › descarga «Jorge (mejorada)». En Android, Ajustes › Texto a voz › Servicios de voz de Google › instala la voz de alta calidad en español. En ordenador, Microsoft Edge trae voces naturales («Alvaro Online (Natural)»).</p>`}`;
       })()}
       ${(() => {
         const info = CH.llmInfo();
@@ -1616,8 +1607,7 @@ const actions = {
   'r-exit': () => { ui.routine = null; go('home'); },
   'an-run': () => runAnalysis(),
   'bz-open': () => openBruno(),
-  'voice-test': () => T.say(`¡Vamos, ${S.profile.name}! Soy ${CH.coachName(S)}. Venga, una serie más, que tú puedes.`, true),
-  'voice-reset': () => { delete S.settings.voicePitch; delete S.settings.voiceRate; delete S.settings.voiceName; persist(); applyVoice(); T.say('Así suena mi voz natural.', true); rerender(); },
+  'voice-test': () => T.say(`${CO.coachHi(S)} ${CO.coachOf(S).push}`, true),
   'bz-close': () => closeBruno(),
   'bz-view': el => { bz.view = el.dataset.v; renderBruno(); },
   'bz-ctx': el => ctxAnswer(el.dataset.k, el.dataset.v),
@@ -1829,12 +1819,8 @@ $app.addEventListener('change', async e => {
   } else if (t.dataset.aChange === 'voice') {
     S.settings.voice = t.checked; persist();
     if (t.checked) T.say('Voz activada');
-  } else if (t.dataset.aChange === 'voice-name') {
-    S.settings.voiceName = t.value; persist(); applyVoice(); T.say(`Soy ${CH.coachName(S)}. Así sueno ahora.`, true);
-  } else if (t.dataset.aChange === 'voice-pitch') {
-    S.settings.voicePitch = +t.value; persist(); applyVoice(); T.say('¡Vamos, una serie más!', true);
-  } else if (t.dataset.aChange === 'voice-rate') {
-    S.settings.voiceRate = +t.value; persist(); applyVoice(); T.say('¡Vamos, una serie más!', true);
+  } else if (t.dataset.aChange === 'voice-speed') {
+    S.settings.voiceSpeed = +t.value; persist(); applyVoice(); T.say(CO.coachOf(S).push, true); rerender();
   } else if (t.dataset.aChange === 'hour') {
     S.settings.reminderHour = +t.value; persist();
   } else if (t.id === 'import' && t.files[0]) {

@@ -1,7 +1,7 @@
 // Capa de "entrenador personal": objetivo, revisión semanal, disposición diaria, consejos y voz.
 import { TRACKS, GOALS, TIPS } from './data.js';
 import { training, dayKey, daysBetween, exerciseFor, weekStreak } from './coach.js';
-import { naturalize, splitSpeech, voiceScore, isMale } from './speech.js';
+import { naturalize, splitSpeech, voiceScore, isMale, bestVoice } from './speech.js';
 
 const weekStart = d => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return dayKey(x); };
 
@@ -91,7 +91,7 @@ export function spanishVoices() {
 }
 export function recommendedVoice() {
   const vs = spanishVoices();
-  return vs.length ? [...vs].sort((a, b) => voiceScore(b, !!prefs.female) - voiceScore(a, !!prefs.female))[0] : null;
+  return bestVoice(vs, { female: !!prefs.female, langs: prefs.langs || ['es-ES'] });
 }
 export const isMaleVoice = v => isMale(v);
 export const isNaturalVoice = v => !!v && voiceScore(v) >= 25;
@@ -100,7 +100,7 @@ let voice = null;
 function pickVoice() {
   if (voice || typeof speechSynthesis === 'undefined') return voice;
   const vs = spanishVoices();
-  voice = (prefs.name && vs.find(v => v.name === prefs.name)) || recommendedVoice();
+  voice = recommendedVoice();
   return voice;
 }
 const voiceListeners = new Set();
@@ -124,7 +124,7 @@ export function say(text, enabled = true) {
       if (v) u.voice = v;
       u.pitch = prefs.pitch;
       // un pelín más lento en frases largas, como al explicar algo
-      u.rate = prefs.rate * (p.length > 120 ? 0.97 : 1);
+      u.rate = Math.min(1.6, Math.max(0.5, prefs.rate * (prefs.speed || 1) * (p.length > 120 ? 0.97 : 1)));
       if (i === 0) u.onstart = () => talking(true);
       if (i === parts.length - 1) u.onend = () => talking(false);
       u.onerror = () => talking(false);

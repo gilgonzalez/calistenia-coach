@@ -36,3 +36,13 @@ test('el chat habla con el nombre y el carácter del entrenador elegido', () => 
   assert.ok(COACHES.octavio.thanks.includes(CH.ruleReply(st, 'gracias').text));
   assert.ok(CH.ruleReply(st, 'no tengo ganas').text.includes(coachOf(st).push));
 });
+
+test('cada mascota tiene su voz: género, acento, tono y velocidad', () => {
+  for (const id of COACH_IDS) {
+    const vc = COACHES[id].voice;
+    assert.ok(vc && vc.langs.length && vc.pitch >= 0.75 && vc.pitch <= 1.25 && vc.rate >= 0.8 && vc.rate <= 1.2, id);
+    assert.equal(vc.female, !!COACHES[id].female, id);
+  }
+  const sig = id => JSON.stringify(COACHES[id].voice);
+  assert.equal(new Set(COACH_IDS.map(sig)).size, COACH_IDS.length, 'no hay dos voces iguales');
+});
