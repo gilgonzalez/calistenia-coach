@@ -199,7 +199,8 @@ export async function sync(state, { coach = 'Bruno', onSaved = () => {} } = {}) 
   }
 
   // Margen de 2 días por si algún registro llegó con retraso; los repetidos se descartan por id
-  const since = meta.lastPull ? new Date(Date.parse(meta.lastPull) - 2 * 864e5).toISOString() : null;
+  let since = meta.lastPull ? new Date(Date.parse(meta.lastPull) - 2 * 864e5).toISOString() : null;
+  if (meta.resetAt && (!since || meta.resetAt > since)) since = meta.resetAt; // tras «Reiniciar progreso», nada anterior
   const started = new Date().toISOString();
   let down = [];
   let linked = [];

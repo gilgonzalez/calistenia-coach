@@ -254,7 +254,8 @@ function vHome() {
   const tip = T.tipOfDay();
 
   let cta;
-  if (S.active?.started) cta = `<button class="btn primary big" data-a="resume">▶ Continuar entreno en curso</button>`;
+  if (S.active?.started) cta = `<div class="row run-row"><button class="btn primary big" data-a="resume">▶ Continuar entreno en curso</button><button class="btn danger big" data-a="run-stop-ask">■ Cancelar</button></div>
+    ${ui.confirm === 'run-stop' ? dialog('¿Detener el entreno en curso?', 'Se pierde el progreso de esta sesión. Volverás a la sesión de hoy sin empezar, para comenzarla de nuevo aquí o en MyGym.', 'Seguir entrenando', 'Detener', 'run-stop') : ''}`;
   else if (msg.trainedToday) cta = `<div class="card ok center"><b>✓ Entreno de hoy completado</b><p class="muted small">Si te sobra energía, la movilidad nunca sobra.</p><button class="btn ghost" data-a="go" data-r="mobility">🧘 Movilidad (10 min)</button></div>`;
   else if (td.due && S.tests.length) cta = `<button class="btn primary big" data-a="go" data-r="test">📏 Hacer la evaluación (pendiente)</button><button class="btn ghost" data-a="start-checkin">O entrenar normal</button>`;
   else if (trainDay) cta = `<button class="btn primary big" data-a="start-checkin">💪 Empezar el entreno de hoy</button>`;
@@ -365,6 +366,15 @@ function blockCard(b, i) {
       ${howTo(b, b.exId)}
     </div>
   </div>`;
+}
+
+// Diálogo de confirmación propio (no usamos confirm() del navegador). «no» cierra; «ok» ejecuta okAction.
+function dialog(title, text, noLabel, okLabel, okAction) {
+  return `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><div class="dlg-backdrop" data-a="dlg-close"></div><div class="dlg-box">
+    <b id="dlg-t">${esc(title)}</b>
+    <p class="muted small">${esc(text)}</p>
+    <div class="row"><button class="btn ghost" data-a="dlg-close">${esc(noLabel)}</button><button class="btn danger" data-a="${okAction}">${esc(okLabel)}</button></div>
+  </div></div>`;
 }
 
 function vPreview() {
@@ -871,6 +881,8 @@ function vProfile() {
       <b>💾 Tus datos</b>
       <p class="muted small">Todo se guarda solo en este dispositivo. Haz copias de seguridad de vez en cuando.</p>
       <div class="row"><button class="btn ghost" data-a="export">Exportar</button><label class="btn ghost">Importar<input type="file" accept="application/json" id="import" hidden></label></div>
+      <button class="btn danger small" data-a="progress-reset-ask">Reiniciar progreso (ejercicios y rutinas a 0)</button>
+      ${ui.confirm === 'progress-reset' ? dialog('¿Reiniciar tu progreso?', 'Se borran tus entrenos, niveles, evaluaciones, XP y logros. Se conservan tu perfil, tus ajustes y la conexión con MyGym. No se puede deshacer (salvo que tengas una copia exportada).', 'Cancelar', 'Reiniciar', 'progress-reset') : ''}
       <button class="btn danger small" data-a="reset">${ui.confirm === 'reset' ? '¿Seguro? Toca otra vez para borrar todo' : 'Borrar todos los datos'}</button>
     </section>
   `, 'profile');
@@ -1762,6 +1774,29 @@ const actions = {
     go('preview');
   },
   discard: () => { S.active = null; persist(); go('home'); },
+  'run-stop-ask': () => { ui.confirm = 'run-stop'; rerender(); },
+  'dlg-close': () => { ui.confirm = null; rerender(); },
+  'progress-reset-ask': () => { ui.confirm = 'progress-reset'; rerender(); },
+  // Pone a 0 ejercicios, niveles, rutinas y evaluaciones; conserva perfil, ajustes, peso corporal y MyGym
+  'progress-reset': () => {
+    ui.confirm = null;
+    const d = defaultState();
+    const wasProgram = !!S.program?.active;
+    for (const k of ['levels', 'progress', 'struggle', 'levelUps', 'workouts', 'tests', 'analyses', 'xp', 'achievements', 'active', 'lastTemplate', 'program']) S[k] = d[k];
+    if (wasProgram) PG.startProgram(S); // el programa vuelve a empezar desde la etapa 1
+    if (S.mygym) { S.mygym.planned = {}; S.mygym.resetAt = new Date().toISOString(); } // no volver a traer entrenos de antes
+    persist();
+    toast('Progreso reiniciado. Todo a 0.');
+    go('home');
+  },
+  // Detiene el entreno en curso: misma sesión, sin progreso, lista para empezar de nuevo (aquí o en MyGym)
+  'run-stop': () => {
+    ui.confirm = null;
+    if (!S.active) return go('home');
+    S.active = { session: S.active.session, started: false, step: 0, phase: 'warmup' };
+    persist();
+    go('preview');
+  },
   'mg-login': async el => {
     const email = document.getElementById('mg-email')?.value || '';
     const pass = document.getElementById('mg-pass')?.value || '';
