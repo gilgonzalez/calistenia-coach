@@ -119,14 +119,17 @@ export async function publishSession(session, coach) {
 export const WEB_URL = 'https://mygymgigo.vercel.app';
 const APP_PACKAGE = 'com.mygym.app';
 
-// Android abre la app (y si no está instalada, la web) con un intent; iOS y escritorio, la web.
+// Android abre la app (y si no está instalada, la web) con un intent; iOS, la app con su esquema mygym://
+// (sin respaldo automático: la pantalla ofrece también la web); escritorio, la web.
 export function workoutLinks(workoutId, ua = typeof navigator !== 'undefined' ? navigator.userAgent : '') {
   const web = `${WEB_URL}/workout/${workoutId}`;
   const android = /Android/i.test(ua);
+  const ios = /iPhone|iPad|iPod/i.test(ua);
   return {
     web,
-    open: android ? `intent://workout/${workoutId}#Intent;scheme=mygym;package=${APP_PACKAGE};S.browser_fallback_url=${encodeURIComponent(web)};end` : web,
-    app: android,
+    open: android ? `intent://workout/${workoutId}#Intent;scheme=mygym;package=${APP_PACKAGE};S.browser_fallback_url=${encodeURIComponent(web)};end`
+      : ios ? `mygym://workout/${workoutId}` : web,
+    app: android || ios,
   };
 }
 

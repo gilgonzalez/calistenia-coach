@@ -254,11 +254,14 @@ test('valorar "muy lejos" no sube y acumula dificultad', () => {
   assert.equal(st.struggle[track], 1);
 });
 
-test('enlaces: Android abre la app con vuelta a la web; el resto, la web', () => {
+test('enlaces: Android e iOS abren la app nativa; escritorio, la web', () => {
   const a = workoutLinks('abc', 'Mozilla/5.0 (Linux; Android 14)');
   assert.ok(a.app && a.open.startsWith('intent://workout/abc#Intent;scheme=mygym;package=com.mygym.app'));
   assert.ok(a.open.includes(encodeURIComponent('https://mygymgigo.vercel.app/workout/abc')));
   const i = workoutLinks('abc', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)');
-  assert.equal(i.app, false);
-  assert.equal(i.open, 'https://mygymgigo.vercel.app/workout/abc');
+  assert.equal(i.app, true);
+  assert.equal(i.open, 'mygym://workout/abc');
+  const d = workoutLinks('abc', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
+  assert.equal(d.app, false);
+  assert.equal(d.open, 'https://mygymgigo.vercel.app/workout/abc');
 });

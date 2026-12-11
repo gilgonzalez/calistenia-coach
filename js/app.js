@@ -396,6 +396,14 @@ function vPreview() {
     ${(() => {
       const here = `<button class="btn ${mg.user && S.settings.mygymFirst ? 'ghost' : 'primary big'}" data-a="begin">${mg.user ? `Empezar aquí con ${esc(CO.coachName(S))}` : 'Empezar'}</button>`;
       if (!mg.user) return here;
+      // Primera vez con MyGym conectado: preguntar dónde hacerla (una sola vez)
+      if (!S.settings.mygymAsked && !S.settings.mygymFirst) return `<section class="card"><b>¿Dónde quieres hacer esta sesión?</b>
+          <p class="muted small">En MyGym la rutina usa sus ejercicios con vídeo. Al volver te preguntaré cómo fue para ajustar tus niveles.</p>
+          <label class="toggle"><input type="checkbox" id="mg-always" checked><span>Realizarlas siempre en MyGym</span></label>
+          <p class="muted small">Puedes cambiarlo cuando quieras en Perfil.</p></section>
+        <button class="btn primary big" data-a="mg-go" data-ask="1" ${mg.busy ? 'disabled' : ''}>${mg.busy ? 'Creando la rutina en MyGym…' : '🏋️ Hacerla en MyGym'}</button>
+        <button class="btn ghost" data-a="begin" data-ask="1">Hacerla aquí con ${esc(CO.coachName(S))}</button>
+        ${mg.err ? `<p class="small warn-txt center">${esc(mg.err)}</p>` : ''}`;
       const gym = `<button class="btn ${S.settings.mygymFirst ? 'primary big' : 'ghost'}" data-a="mg-go" ${mg.busy ? 'disabled' : ''}>${mg.busy ? 'Creando la rutina en MyGym…' : '🏋️ Entrenar en MyGym'}</button>`;
       return `${S.settings.mygymFirst ? gym + here : here + gym}${mg.err ? `<p class="small warn-txt center">${esc(mg.err)}</p>` : ''}
         <p class="muted small center">En MyGym la rutina usa sus ejercicios con vídeo. Al volver te preguntaré cómo fue para ajustar tus niveles.</p>`;
@@ -801,6 +809,8 @@ function vProfile() {
       <p class="muted small">Si lo dejas, conservas tus niveles y etapas completadas; tus sesiones vuelven a la rotación normal.</p>
       <button class="btn ghost small" data-a="program-stop">${ui.confirm === 'prog' ? '¿Seguro? Toca otra vez' : 'Salir del programa'}</button></section>` : ''}
     <section class="card row between" data-a="go" data-r="mygym"><div><b>🏋️ Cuenta MyGym</b><div class="muted small">${mg.user ? `Conectado como ${esc(mg.user.email)}` : 'Sin conectar'}</div></div><span class="chev">›</span></section>
+    ${mg.user ? `<section class="card"><label class="toggle"><input type="checkbox" data-mg-first ${S.settings.mygymFirst ? 'checked' : ''}><span>Realizar mis sesiones siempre en MyGym</span></label>
+      <p class="muted small">${esc(CO.coachName(S))} monta la sesión del día en MyGym y te abre la app. Si lo desactivas, las haces aquí (y siempre puedes elegir la otra opción antes de empezar).</p></section>` : ''}
     <section class="card">
       <div class="row between"><b>📏 Evaluaciones</b><button class="btn primary small" data-a="go" data-r="test">${td.due ? 'Hacer ahora' : 'Repetir'}</button></div>
       <p class="muted small">${td.due ? 'Toca evaluación.' : `Próxima en ${-td.days} días. Cada 4 semanas.`}</p>
@@ -1627,6 +1637,14 @@ function vMygymWorkout(id) {
   `);
 }
 
+// Respuesta a «¿dónde quieres hacer esta sesión?»: se guarda la casilla y no se vuelve a preguntar
+function mgAnswerAsk(el) {
+  if (!el?.dataset?.ask) return;
+  S.settings.mygymFirst = !!document.getElementById('mg-always')?.checked;
+  S.settings.mygymAsked = true;
+  persist();
+}
+
 // Sesión del coach enviada a MyGym: abrirla allí y, al volver, valorarla
 function vMygymGo(id) {
   const p = S.mygym?.planned?.[id];
@@ -1779,9 +1797,10 @@ const actions = {
     actions.begin();
   },
   // Crea en MyGym la sesión de hoy (con sus ejercicios) y abre la app/web para hacerla allí
-  'mg-go': async () => {
+  'mg-go': async el => {
     const s = S.active?.session;
     if (!s || mg.busy) return;
+    mgAnswerAsk(el);
     mg.busy = true; mg.err = null; rerender();
     try {
       const workoutId = await MG.publishSession(s, CO.coachName(S));
@@ -1795,7 +1814,7 @@ const actions = {
       if (links.app) location.assign(links.open); // Android: abre la app MyGym (o su web) sin cerrar esta
     } catch (e) { mg.err = e.message; mg.busy = false; rerender(); }
   },
-  'mg-first': () => { S.settings.mygymFirst = !S.settings.mygymFirst; persist(); rerender(); },
+  'mg-first': () => { S.settings.mygymFirst = !S.settings.mygymFirst; S.settings.mygymAsked = true; persist(); rerender(); },
   'mg-plan-drop': el => { delete S.mygym?.planned?.[el.dataset.id]; persist(); go('home'); },
   'mg-feedback': el => {
     const w = S.workouts.find(x => x.id === el.dataset.id);
@@ -1813,7 +1832,8 @@ const actions = {
     if (ups.length || r.stageUps?.length) setTimeout(confetti, 150);
     rerender();
   },
-  begin: () => {
+  begin: el => {
+    mgAnswerAsk(el);
     T.say(SP.line('start'), voiceOn());
     Object.assign(S.active, { started: true, startedAt: new Date().toISOString(), step: 0, phase: 'warmup', warm: {} });
     persist();
@@ -2054,6 +2074,8 @@ $app.addEventListener('change', async e => {
     rerender();
   } else if (t.dataset.eq) {
     S.profile.equip[t.dataset.eq] = t.checked; persist();
+  } else if (t.dataset.mgFirst !== undefined) {
+    S.settings.mygymFirst = t.checked; S.settings.mygymAsked = true; persist();
   } else if (t.dataset.aChange === 'reminders') {
     if (t.checked) {
       const ok = await enableReminders();
