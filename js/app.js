@@ -753,7 +753,7 @@ function vWorkout(id) {
     ${ck ? `<section class="card small">Check-in: energía ${ck.energy}/5 · sueño ${ck.sleep}/5 · ganas ${ck.motivation}/5${ck.pain?.length ? ` · molestias: ${ck.pain.map(z => PAIN_ZONES[z]).join(', ')}` : ''}</section>` : ''}
     ${w.imported ? `<section class="card small">🏋️ Entreno hecho en la app de MyGym.${w.feeling ? ` Sensación: ${esc(w.feeling)}.` : ''}${w.notes ? `<p>${esc(w.notes)}</p>` : ''}</section>` : ''}
     ${mg.user && !w.imported ? `<p class="muted small">${w.mg?.logId ? '☁️ Sincronizado con MyGym' : '⏳ Pendiente de subir a MyGym'}</p>` : ''}
-    ${w.blocks.map(b => `<div class="blk ${b.intent}"><div class="grow">
+    ${w.imported ? (w.blocks.length ? `<section class="card"><b>Rutina</b><ul class="plain">${w.blocks.map(b => `<li>${esc(b.name)} <span class="muted small">· ${targetTxt(b)}${b.track ? ` · ${TRACKS[b.track].icon} ${TRACKS[b.track].name}` : ''}</span></li>`).join('')}</ul></section>` : '') : w.blocks.map(b => `<div class="blk ${b.intent}"><div class="grow">
       <div class="row between"><b>${esc(b.name)}</b>${b.tag ? `<span class="tag">${esc(b.tag)}</span>` : ''}</div>
       <div class="set-dots">${b.targets.map((t, i) => `<span class="${(b.logs[i] ?? 0) >= t ? 'hit' : 'miss'}">${b.logs[i] ?? 0}</span>`).join('')}<span class="muted small">obj. ${targetTxt(b)}</span></div>
       ${b.skipped ? '<div class="small warn-txt">Saltado</div>' : b.rpe ? `<div class="small muted">RPE ${b.rpe}</div>` : ''}
@@ -1511,7 +1511,16 @@ async function mgSync({ quiet = false } = {}) {
   if (!quiet) rerender();
   try {
     const r = await MG.sync(S, { coach: CO.coachName(S), onSaved: persist });
-    if (r.down.length) { const fresh = C.checkAchievements(S); if (fresh.length) S.xp += fresh.length * 50; }
+    if (r.down.length) {
+      const fresh = C.checkAchievements(S);
+      if (fresh.length) S.xp += fresh.length * 50;
+      // El coach comenta lo último que hiciste en MyGym (solo si es de los últimos días)
+      const last = r.down.filter(w => Date.now() - Date.parse(w.date) < 3 * 864e5).at(-1);
+      if (last) {
+        const zones = [...new Set(last.blocks.map(b => b.track).filter(Boolean))].map(t => TRACKS[t].name.toLowerCase());
+        bzPush({ role: 'bruno', mood: last.effort >= 9 ? 'serious' : 'happy', text: `He visto que has hecho «${last.title}» en MyGym (${last.duration} min${zones.length ? `: ${zones.join(', ')}` : ''}). Lo tengo en cuenta: tu próxima sesión se ajusta a esa carga.` });
+      }
+    }
     if (!quiet && !r.error) mg.msg = `✓ ${r.up} ${r.up === 1 ? 'entreno subido' : 'entrenos subidos'} · ${r.down.length} ${r.down.length === 1 ? 'nuevo' : 'nuevos'} de MyGym`;
   } catch (e) {
     (S.mygym = S.mygym || {}).lastError = e.message;

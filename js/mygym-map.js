@@ -148,27 +148,87 @@ export const logDetails = w => ({
 
 // ---------- Registro de MyGym → historial del coach ----------
 
+// Escalera del coach a la que pertenece un ejercicio de MyGym, por nombre y grupo muscular (ES/EN).
+// El orden importa: "handstand push-up" es pino y "dips" no es empuje genérico.
+const TRACK_RULES = [
+  ['handstand', /pino|handstand|vertical|pike/],
+  ['dips', /fondo|\bdips?\b|paralela/],
+  ['pull', /dominad|pull.?up|chin.?up|remo|\brows?\b|tir[oó]n|jal[oó]n|\blats?\b|dorsal|espalda|\bback\b|b[ií]ceps|curl|australian|face.?pull/],
+  ['legs', /sentadill|squat|zancad|lunge|pistol|pierna|\blegs?\b|cu[aá]dri|quad|gl[uú]te|isquio|hamstring|gemel|calf|calves|peso muerto|deadlift|salto|jump|step.?up|hip.?thrust|puente|bridge|wall.?sit/],
+  ['core', /core|abdom|\babs?\b|plancha|plank|hollow|crunch|l.?sit|obl[ií]cu|oblique|escalador|mountain.?climb|sit.?up|russian|dragon|leg.?raise|elevaci[oó]n de piernas|toes.?to/],
+  ['push', /flexi|push.?up|press|banca|bench|pecho|chest|pectoral|hombro|shoulder|deltoid|tr[ií]ceps|militar|fondos? en banco/],
+];
+export function trackOf(name = '', muscles = []) {
+  const byName = s => TRACK_RULES.find(([, re]) => re.test(s))?.[0] || null;
+  return byName(String(name).toLowerCase()) || byName((muscles || []).join(' ').toLowerCase());
+}
+
+// Sensación al acabar en MyGym → esfuerzo aproximado (escala RPE del coach)
+export const FEELING_RPE = { tired: 9, sad: 8, normal: 7, happy: 7, pumped: 6 };
+export const FEELING_LABEL = { tired: 'agotado', sad: 'flojo', normal: 'normal', happy: 'bien', pumped: 'a tope' };
+
+// Lo que se hizo en MyGym como bloques (objetivo planificado; MyGym no guarda las series reales)
+function importedBlocks(workout) {
+  const ws = (workout?.workout_sections || []).slice().sort((a, b) => a.order_index - b.order_index);
+  return ws.flatMap(x => (x.sections?.section_exercises || []).slice().sort((a, b) => a.order_index - b.order_index).map(se => {
+    const timed = se.type === 'time';
+    const sets = posInt(se.sets, 1);
+    return {
+      exId: null, name: se.exercises?.name || 'Ejercicio', track: trackOf(se.exercises?.name, se.exercises?.muscle_group),
+      intent: 'mygym', level: 0, type: timed ? 'time' : 'reps', side: false,
+      targets: Array(sets).fill(timed ? posInt(se.duration, 30) : posInt(se.reps, 10)), logs: [], rpe: null, skipped: false, tag: null,
+    };
+  }));
+}
+
 export function logToWorkout(log) {
+  const blocks = importedBlocks(log.workouts);
   return {
-    id: importedId(log.id), date: log.completed_at, kind: 'training', source: 'mygym', imported: true,
+    id: importedId(log.id), date: log.completed_at, kind: 'training', source: 'mygym', imported: true, mgV: 2,
     mode: 'mygym', format: 'normal', template: null, checkin: null,
     title: log.workouts?.title || 'Entreno en MyGym', mgWorkoutId: log.workout_id || null, mgLogId: log.id,
     duration: Math.max(1, Math.round((log.duration_seconds || 0) / 60)),
-    sets: 0, reps: 0, secs: 0, perfect: false, attemptsHit: 0, prs: 0, levelUps: [],
-    blocks: [], xp: Math.max(0, Math.min(1000, log.xp_earned || 0)),
-    notes: log.notes || null, feeling: log.feeling || null,
+    sets: blocks.reduce((a, b) => a + b.targets.length, 0), reps: 0, secs: 0, perfect: false, attemptsHit: 0, prs: 0, levelUps: [],
+    blocks, xp: Math.max(0, Math.min(1000, log.xp_earned || 0)),
+    notes: log.notes || null, feeling: log.feeling || null, effort: FEELING_RPE[log.feeling] ?? null,
   };
 }
 
+// Carga reciente hecha en MyGym que el coach debe respetar al preparar la sesión
+export function externalLoad(state, now = Date.now(), hours = 36) {
+  const regions = { upper: 0, lower: 0, core: 0 };
+  const items = [];
+  for (const w of state.workouts) {
+    if (!w.imported) continue;
+    const ago = (now - Date.parse(w.date)) / 36e5;
+    if (!(ago >= 0 && ago <= hours)) continue;
+    const reg = { upper: 0, lower: 0, core: 0 };
+    for (const b of w.blocks || []) {
+      const r = b.track && TRACKS[b.track]?.region;
+      if (r) reg[r] += b.targets.length;
+    }
+    Object.keys(reg).forEach(r => { regions[r] += reg[r]; });
+    items.push({ title: w.title, hoursAgo: Math.round(ago), regions: reg, feeling: w.feeling, effort: w.effort, duration: w.duration });
+  }
+  const tired = items.some(i => i.hoursAgo <= 30 && i.effort >= 9);
+  return { regions, items, tired };
+}
+
 // Mezcla en el estado los registros nuevos de MyGym. Devuelve los añadidos.
+// Los importados con una versión antigua (sin ejercicios) se completan sin volver a sumar XP.
 export function mergeLogs(state, logs) {
-  const have = new Set(state.workouts.map(w => w.id));
+  const byId = new Map(state.workouts.map(w => [w.id, w]));
   const added = [];
   for (const log of logs) {
-    if (!log?.id || !log.completed_at || log.source === 'calistenia' || have.has(importedId(log.id))) continue;
+    if (!log?.id || !log.completed_at || log.source === 'calistenia') continue;
+    const old = byId.get(importedId(log.id));
+    if (old) {
+      if (old.imported && old.mgV !== 2) Object.assign(old, logToWorkout(log), { xp: old.xp });
+      continue;
+    }
     const w = logToWorkout(log);
     state.workouts.push(w);
-    have.add(w.id);
+    byId.set(w.id, w);
     added.push(w);
   }
   if (added.length) {

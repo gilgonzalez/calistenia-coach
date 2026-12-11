@@ -4,7 +4,7 @@ import {
   MODES, ACHIEVEMENTS, RANKS, MSG, PAIN_ZONES, WEEKDAYS_LONG, GOALS, PHASES,
 } from './data.js';
 import { sessionTracks, checkStage, stageInfo, stalledGoals } from './program.js';
-import { sectionSteps } from './mygym-map.js';
+import { sectionSteps, externalLoad, FEELING_LABEL } from './mygym-map.js';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const dayKey = (d = new Date()) => {
@@ -73,7 +73,12 @@ export function buildSession(state, ck) {
   const lvl = t => state.levels[t] ?? 0;
   const notes = [];
   const pains = ck.pain || [];
-  const sore = ck.soreness || {};
+  const sore = { ...(ck.soreness || {}) };
+  // Lo entrenado en MyGym en las últimas 36 h cuenta como carga: esa zona se trata como si tuviera agujetas
+  const ext = externalLoad(state);
+  const NM = { upper: 'tren superior', lower: 'piernas', core: 'core' };
+  const extRegions = Object.keys(ext.regions).filter(r => ext.regions[r] >= 6 && (sore[r] || 0) < 2);
+  extRegions.forEach(r => { sore[r] = 2; });
   const maxSore = Math.max(0, ...Object.values(sore));
 
   const progTracks = sessionTracks(state, tpl);
@@ -95,6 +100,17 @@ export function buildSession(state, ck) {
     gb.goal = true;
     blocks.unshift(gb);
     notes.push({ icon: '🎯', text: `Tu objetivo es ${goal.name.toLowerCase()}: ${TRACKS[goal.track].name.toLowerCase()} va primero en todas las sesiones, cuando estás más fresco.` });
+  }
+
+  if (ext.items.length) {
+    const it = ext.items[ext.items.length - 1];
+    const when = it.hoursAgo < 12 ? 'hace unas horas' : it.hoursAgo < 30 ? 'ayer' : 'anteayer';
+    const zones = Object.keys(it.regions).filter(r => it.regions[r] > 0).map(r => NM[r]);
+    const parts = [`Has hecho «${it.title}» en MyGym ${when} (${it.duration} min${zones.length ? `, ${zones.join(' y ')}` : ''}${it.feeling ? `, acabaste ${FEELING_LABEL[it.feeling] || it.feeling}` : ''}).`];
+    if (extRegions.length) parts.push(`Ese ${extRegions.map(r => NM[r]).join(' y ')} todavía está cargado: lo trato como si tuviera agujetas.`);
+    else parts.push('Lo tengo en cuenta, pero no choca con lo de hoy.');
+    if (ext.tired) parts.push('Terminaste agotado, así que hoy prima la calidad sobre la intensidad.');
+    notes.push({ icon: '🏋️', text: parts.join(' ') });
   }
 
   // 1. Molestias articulares: sustituir, no eliminar
@@ -170,7 +186,7 @@ export function buildSession(state, ck) {
   // 3. Modo del día según estado + historial
   let mode = 'standard';
   if (h.daysSince != null && h.daysSince >= 6) mode = 'reentry';
-  else if (ck.energy <= 2 || ck.sleep <= 2) mode = 'quality';
+  else if (ck.energy <= 2 || ck.sleep <= 2 || ext.tired) mode = 'quality';
   else if (h.avgRpe != null && h.avgRpe >= 9 && h.recentCount >= 3) mode = 'fatigue';
   else if (ck.energy >= 4 && ck.sleep >= 3 && maxSore <= 1 && !pains.length && h.count > 0) mode = 'attack';
 

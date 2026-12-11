@@ -143,7 +143,9 @@ async function uploadWorkout(sb, w, coach) {
 
 async function downloadLogs(sb, userId, since) {
   let q = sb.from('workout_logs')
-    .select('id, workout_id, completed_at, duration_seconds, xp_earned, notes, feeling, source, workouts(title)')
+    .select(`id, workout_id, completed_at, duration_seconds, xp_earned, notes, feeling, source,
+      workouts(title, workout_sections(order_index, sections(section_exercises(order_index, type, sets, reps, duration,
+        exercises(name, muscle_group)))))`)
     .eq('user_id', userId).eq('source', 'mygym').not('completed_at', 'is', null)
     .order('completed_at', { ascending: true }).limit(500);
   if (since) q = q.gte('completed_at', since);
@@ -164,6 +166,8 @@ export async function sync(state, { coach = 'Bruno', onSaved = () => {} } = {}) 
     meta.lastPull = null;
   }
   meta.userId = u.id;
+  // v2: los importados traen sus ejercicios; se repasa todo una vez para completar los antiguos
+  if (meta.importV !== 2) { meta.lastPull = null; meta.importV = 2; }
 
   let up = 0;
   const errors = [];

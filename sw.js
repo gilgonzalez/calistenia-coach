@@ -1,5 +1,5 @@
 // Service worker: offline + recordatorios en segundo plano
-const VERSION = 'cc-v15'; // súbelo al cambiar archivos
+const VERSION = 'cc-v16'; // súbelo al cambiar archivos
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
   './js/app.js', './js/coach.js', './js/data.js', './js/store.js', './js/pose.js', './js/trainer.js', './js/chat.js', './js/mascot.js', './js/memory.js', './js/program.js', './js/exinfo.js', './js/figure.js', './js/speech.js', './js/coaches.js', './js/mygym.js', './js/mygym-map.js', './js/mygym-config.js',

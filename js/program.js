@@ -138,7 +138,8 @@ export function stalledGoals(state, now = Date.now()) {
     if (lvl(state, g.track) >= g.level) return [];
     const since = Math.max(stageStart, lastUp(state, g.track));
     const days = Math.floor((now - since) / DAY);
-    const sessions = (state.workouts || []).filter(w => w.kind === 'training' && Date.parse(w.date) > since
+    // Los entrenos de MyGym no trabajan el peldaño de la escalera: no cuentan para el estancamiento
+    const sessions = (state.workouts || []).filter(w => w.kind === 'training' && !w.imported && Date.parse(w.date) > since
       && w.blocks?.some(b => b.track === g.track && !b.skipped && b.intent !== 'recovery')).length;
     if (days < STALL_DAYS || sessions < STALL_SESSIONS) return [];
     const advice = (state.struggle?.[g.track] || 0) >= 2 ? 'deload' : (state.progress?.[g.track] || 0) >= 1 ? 'close' : 'focus';

@@ -243,7 +243,9 @@ export function buildContext(st) {
     g && !g.general ? `Objetivo: ${g.goal.name}; ${g.done ? 'conseguido' : `faltan ${g.remaining} checkpoints, unas ${g.etaWeeks} semanas`}.` : 'Objetivo: fuerza y hábito general.',
     st.tests.length ? `Ciclo: semana ${cyc.week} de 4 (${cyc.name}). Última evaluación: índice ${st.tests[st.tests.length - 1].score}/100.` : 'Sin evaluaciones.',
     `Entrenos totales: ${ws.length}. ${h.daysSince == null ? 'Nunca ha entrenado.' : `Días desde el último entreno: ${h.daysSince}.`} Semanas cumplidas seguidas: ${C.weekStreak(st)}.`,
-    ws.length ? `Últimos entrenos: ${ws.slice(-3).map(w => `${new Date(w.date).toLocaleDateString('es-ES')} (${w.reps} reps, ${w.duration} min${w.checkin ? `, energía ${w.checkin.energy}/5` : ''})`).join('; ')}.` : '',
+    ws.length ? `Últimos entrenos: ${ws.slice(-3).map(w => w.imported
+      ? `${new Date(w.date).toLocaleDateString('es-ES')} en la app MyGym: «${w.title}», ${w.duration} min${w.blocks?.length ? `, ${w.blocks.map(b => b.name).slice(0, 6).join(', ')}` : ''}${w.feeling ? `, acabó ${w.feeling}` : ''}`
+      : `${new Date(w.date).toLocaleDateString('es-ES')} (${w.title ? `«${w.title}», ` : ''}${w.reps} reps, ${w.duration} min${w.checkin ? `, energía ${w.checkin.energy}/5` : ''})`).join('; ')}.` : '',
     Object.keys(st.prs || {}).length ? `Récords: ${Object.values(st.prs).slice(-5).map(x => `${x.name} ${x.best}${x.type === 'time' ? 's' : ''}`).join('; ')}.` : '',
     st.analyses?.length ? `Último análisis de vídeo: ${st.analyses[st.analyses.length - 1].name}, nota ${st.analyses[st.analyses.length - 1].score}/100${st.analyses[st.analyses.length - 1].issues[0] ? `, fallo principal: ${st.analyses[st.analyses.length - 1].issues[0].title}` : ''}.` : '',
   ];

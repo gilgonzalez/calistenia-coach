@@ -117,3 +117,80 @@ test('los ids externos son estables: publicar y terminar la misma sesión apunta
   assert.equal(MAP.externalWorkoutId('abc'), 'cc:abc');
   assert.equal(MAP.externalLogId('abc'), 'cc:abc');
 });
+
+// ---------- Lo hecho en MyGym lo tiene en cuenta el coach ----------
+
+test('los ejercicios de MyGym se asignan a la escalera correcta (ES/EN)', () => {
+  const cases = [
+    ['Flexiones diamante', [], 'push'], ['Push-up', [], 'push'], ['Press militar', [], 'push'],
+    ['Dominadas', [], 'pull'], ['Australian row', [], 'pull'], ['Remo con banda', [], 'pull'],
+    ['Sentadilla búlgara', [], 'legs'], ['Walking lunges', [], 'legs'], ['Peso muerto rumano', [], 'legs'],
+    ['Plancha lateral', [], 'core'], ['Hollow body hold', [], 'core'], ['Mountain climbers', [], 'core'],
+    ['Fondos en paralelas', [], 'dips'], ['Handstand push-up', [], 'handstand'],
+    ['Ejercicio raro', ['Chest', 'Triceps'], 'push'], ['Burpees', [], null],
+  ];
+  for (const [name, mg, want] of cases) assert.equal(MAP.trackOf(name, mg), want, name);
+});
+
+const se = (name, sets, reps, i = 0, muscle_group = []) => ({ order_index: i, type: 'reps', sets, reps, exercises: { name, muscle_group } });
+const legLog = (id, hoursAgo, feeling = 'normal') => ({
+  id, workout_id: 'w-legs', completed_at: new Date(Date.now() - hoursAgo * 36e5).toISOString(), duration_seconds: 2700, xp_earned: 150, source: 'mygym', feeling,
+  workouts: { title: 'Pierna explosiva', workout_sections: [{ order_index: 0, sections: { section_exercises: [se('Sentadilla con salto', 4, 12, 0), se('Zancadas', 4, 10, 1), se('Plancha', 2, 30, 2)] } }] },
+});
+
+test('un entreno importado trae sus ejercicios y la sensación como esfuerzo', () => {
+  const w = MAP.logToWorkout(legLog('A', 5, 'tired'));
+  assert.deepEqual(w.blocks.map(b => [b.name, b.track, b.targets.length]), [['Sentadilla con salto', 'legs', 4], ['Zancadas', 'legs', 4], ['Plancha', 'core', 2]]);
+  assert.equal(w.sets, 10);
+  assert.equal(w.effort, 9);
+});
+
+test('los importados antiguos (sin ejercicios) se completan sin volver a sumar XP', () => {
+  const st = defaultState();
+  MAP.mergeLogs(st, [{ id: 'A', completed_at: '2026-12-01T10:00:00Z', xp_earned: 150, source: 'mygym' }]);
+  st.workouts[0].mgV = undefined; st.workouts[0].blocks = [];
+  const xp = st.xp;
+  assert.equal(MAP.mergeLogs(st, [{ ...legLog('A', 5), completed_at: '2026-12-01T10:00:00Z' }]).length, 0);
+  assert.equal(st.workouts.length, 1);
+  assert.equal(st.workouts[0].blocks.length, 3);
+  assert.equal(st.xp, xp);
+});
+
+test('carga externa: solo cuenta lo de las últimas 36 h', () => {
+  const st = defaultState();
+  MAP.mergeLogs(st, [legLog('A', 20), legLog('B', 60)]);
+  const ext = MAP.externalLoad(st);
+  assert.equal(ext.items.length, 1);
+  assert.deepEqual(ext.regions, { upper: 0, lower: 8, core: 2 });
+  assert.equal(ext.tired, false);
+});
+
+const profile = () => ({ name: 'Test', trainingDays: [1, 2, 3, 4, 5, 6, 0], equip: { bar: true, dips: true }, goal: 'general', createdAt: new Date().toISOString() });
+const fine = { energy: 4, sleep: 4, motivation: 4, soreness: { upper: 0, lower: 0, core: 0 }, pain: [], time: 40 };
+
+test('el coach ajusta la sesión si ayer hiciste piernas en MyGym', () => {
+  const st = defaultState();
+  st.profile = profile();
+  st.lastTemplate = 'A'; // toca B
+  MAP.mergeLogs(st, [legLog('A', 18)]);
+  const s = C.buildSession(st, fine);
+  assert.ok(s.notes.some(n => n.icon === '🏋️' && /Pierna explosiva/.test(n.text) && /piernas/.test(n.text)), 'lo menciona');
+  const legs = s.blocks.filter(b => b.track === 'legs');
+  assert.ok(legs.every(b => b.intent !== 'main'), 'piernas no van a tope');
+  assert.notEqual(s.mode, 'attack');
+  assert.deepEqual(fine.soreness, { upper: 0, lower: 0, core: 0 }, 'no toca el check-in');
+});
+
+test('si acabaste agotado en MyGym, hoy toca calidad', () => {
+  const st = defaultState();
+  st.profile = profile();
+  MAP.mergeLogs(st, [legLog('A', 10, 'tired')]);
+  assert.equal(C.buildSession(st, fine).mode, 'quality');
+});
+
+test('sin nada reciente en MyGym la sesión no cambia', () => {
+  const st = defaultState();
+  st.profile = profile();
+  MAP.mergeLogs(st, [legLog('A', 80)]);
+  assert.ok(!C.buildSession(st, fine).notes.some(n => n.icon === '🏋️'));
+});
