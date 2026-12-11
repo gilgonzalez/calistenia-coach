@@ -14,9 +14,13 @@ import { EXINFO, exInfo } from './exinfo.js';
 import { figureSVG, animateFigures } from './figure.js';
 import * as SP from './speech.js';
 import * as CO from './coaches.js';
+import * as MG from './mygym.js';
+import * as MGM from './mygym-map.js';
 
 let S = load();
 const ui = { ck: null, summary: null, testResult: null, test: {}, ob: null, cur: null, curKey: null, beeped: false, confirm: null, routine: null, an: null, editing: null, spoken: null, chatBusy: false, rec: null };
+// MyGym: cuenta, listas de rutinas, rutina abierta y estado de la sincronización
+const mg = { user: MG.cachedUser(), scope: 'mine', lists: {}, loading: null, listErr: null, w: null, wLoading: null, wErr: null, busy: false, err: null, syncing: false, msg: null };
 const $app = document.getElementById('app');
 const persist = () => save(S);
 
@@ -307,6 +311,7 @@ function vHome() {
       <div class="bar"><i style="width:${Math.round(rank.pct * 100)}%"></i></div>
     </section>
     ${S.tests.length ? `<section class="card row between" data-a="go" data-r="test"><div><b>📏 Próxima evaluación</b><div class="muted small">${td.due ? '¡Pendiente!' : `en ${-td.days} días`}</div></div><span class="chev">›</span></section>` : ''}
+    <section class="card row between" data-a="go" data-r="mygym"><div><b>🏋️ Rutinas de MyGym</b><div class="muted small">${mg.user ? `Entrénalas con ${esc(CO.coachName(S))} · historial sincronizado` : 'Conecta tu cuenta para sincronizar las dos apps'}</div></div><span class="chev">›</span></section>
     <section class="card tip"><span>${tip.icon}</span><div><b>Consejo del coach</b><p class="small">${esc(tip.text)}</p></div></section>
     ${last ? `<section class="card row between" data-a="go" data-r="workout/${last.id}"><div><b>Último entreno</b><div class="muted small">${fmtDate(last.date)} · ${C.modeInfo(last.mode).emoji} ${C.modeInfo(last.mode).label} · ${last.duration} min · +${last.xp} XP</div></div><span class="chev">›</span></section>` : ''}
   `, 'home');
@@ -359,6 +364,7 @@ function vPreview() {
   const a = S.active;
   if (!a) { go('home'); return ''; }
   const s = a.session;
+  if (s.source === 'mygym') return vMygymPreview(s);
   const m = C.modeInfo(s.mode, C.analyzeHistory(S).daysSince);
   const rd = T.readiness(s.checkin);
   const mins = Math.round(s.blocks.reduce((a, b) => a + b.targets.length * ((b.type === 'time' ? Math.max(...b.targets) : Math.max(...b.targets) * 3) + b.rest), 0) / 60 + s.warmup.length * 0.8);
@@ -381,6 +387,9 @@ function vPreview() {
     </section>
     <section><h3>Bloque principal</h3>${s.blocks.map(blockCard).join('')}</section>
     <button class="btn primary big" data-a="begin">Empezar</button>
+    ${mg.user ? (s.mgPublished
+      ? `<p class="muted small center">✓ Esta rutina ya está en MyGym: puedes hacerla desde allí.</p>`
+      : `<button class="btn ghost" data-a="mg-publish" ${mg.busy ? 'disabled' : ''}>${mg.busy ? 'Enviando…' : '📤 Enviar esta rutina a MyGym'}</button>${mg.err ? `<p class="small warn-txt center">${esc(mg.err)}</p>` : ''}`) : ''}
     <button class="btn ghost" data-a="discard">Descartar</button>
   `);
 }
@@ -422,7 +431,7 @@ function vRun() {
   </details>${EXINFO[b.exId] ? `<button class="btn ghost small sheet-btn" data-a="sheet" data-id="${b.exId}">📋 Ver ficha ilustrada</button>` : ''}${ui.sheet ? `<div class="sheet-ov"><div class="sheet-bg" data-a="sheet-close"></div><div class="sheet">${exSheet(ui.sheet)}<button class="btn primary" data-a="sheet-close">Volver al entreno</button></div></div>` : ''}`;
 
   const exHead = `<div class="ex-head">
-      <div class="muted small">${t ? `${t.icon} ${t.name} · nivel ${b.level + 1}` : '➕ Complemento'}${b.tag ? ` · <span class="accent">${esc(b.tag)}</span>` : ''}</div>
+      <div class="muted small">${t ? `${t.icon} ${t.name} · nivel ${b.level + 1}` : s.source === 'mygym' ? `🏋️ ${esc(s.sections?.find(x => x.blocks.includes(st.b))?.name || 'MyGym')}` : '➕ Complemento'}${b.tag ? ` · <span class="accent">${esc(b.tag)}</span>` : ''}</div>
       <h2>${esc(b.name)}</h2>
       <div class="set-dots">${b.targets.map((tg, i) => b.logs[i] != null && a.phase === 'work'
         ? `<button class="${b.logs[i] >= tg ? 'hit' : 'miss'} ${ui.editing === i ? 'cur' : ''}" data-a="edit-set" data-i="${i}" title="Corregir">${b.logs[i]}</button>`
@@ -515,6 +524,7 @@ function finish() {
   persist();
   keepAwake(false);
   go('summary');
+  mgSync({ quiet: true }); // sube el entreno a MyGym (si no hay red, se reintentará luego)
 }
 
 // ---------- Resumen ----------
@@ -727,7 +737,7 @@ function vHistory() {
     <h3>Sesiones</h3>
     ${S.workouts.length ? [...S.workouts].reverse().map(w => w.kind === 'mobility'
       ? `<div class="list-item"><span>🧘</span><div class="grow"><b>Movilidad</b><div class="muted small">${fmtDate(w.date)}</div></div><span class="muted small">+${w.xp}</span></div>`
-      : `<a class="list-item" href="#/workout/${w.id}"><span>${C.modeInfo(w.mode).emoji}</span><div class="grow"><b>${C.modeInfo(w.mode).label}</b>${w.perfect ? ' ✨' : ''}<div class="muted small">${fmtDate(w.date)} · ${w.duration} min · ${w.reps} reps</div></div><span class="muted small">+${w.xp}</span></a>`).join('')
+      : `<a class="list-item" href="#/workout/${w.id}"><span>${C.modeInfo(w.mode).emoji}</span><div class="grow"><b>${esc(w.title || C.modeInfo(w.mode).label)}</b>${w.perfect ? ' ✨' : ''}<div class="muted small">${fmtDate(w.date)} · ${w.duration} min${w.imported ? ' · hecho en MyGym' : ` · ${w.reps} reps`}${mg.user && w.mg?.logId ? ' · ☁️' : ''}</div></div><span class="muted small">+${w.xp}</span></a>`).join('')
       : '<p class="muted">Aún no hay entrenos. El primero es el más importante.</p>'}
   `, 'history');
 }
@@ -736,11 +746,13 @@ function vWorkout(id) {
   const w = S.workouts.find(x => x.id === id);
   if (!w) { go('history'); return ''; }
   const m = C.modeInfo(w.mode);
-  const ck = w.checkin || {};
+  const ck = w.checkin;
   return page(`
     <header class="top"><button class="back" data-a="go" data-r="history">‹</button><h2>${fmtDate(w.date)}</h2></header>
-    <section class="mode-card mode-${w.mode}"><div class="mode-emoji">${m.emoji}</div><div><b>${m.label}</b><p class="small">${w.duration} min · ${w.sets} series · +${w.xp} XP</p></div></section>
-    <section class="card small">Check-in: energía ${ck.energy}/5 · sueño ${ck.sleep}/5 · ganas ${ck.motivation}/5${ck.pain?.length ? ` · molestias: ${ck.pain.map(z => PAIN_ZONES[z]).join(', ')}` : ''}</section>
+    <section class="mode-card mode-${w.mode}"><div class="mode-emoji">${m.emoji}</div><div><b>${esc(w.title || m.label)}</b><p class="small">${w.duration} min${w.imported ? '' : ` · ${w.sets} series`} · +${w.xp} XP</p></div></section>
+    ${ck ? `<section class="card small">Check-in: energía ${ck.energy}/5 · sueño ${ck.sleep}/5 · ganas ${ck.motivation}/5${ck.pain?.length ? ` · molestias: ${ck.pain.map(z => PAIN_ZONES[z]).join(', ')}` : ''}</section>` : ''}
+    ${w.imported ? `<section class="card small">🏋️ Entreno hecho en la app de MyGym.${w.feeling ? ` Sensación: ${esc(w.feeling)}.` : ''}${w.notes ? `<p>${esc(w.notes)}</p>` : ''}</section>` : ''}
+    ${mg.user && !w.imported ? `<p class="muted small">${w.mg?.logId ? '☁️ Sincronizado con MyGym' : '⏳ Pendiente de subir a MyGym'}</p>` : ''}
     ${w.blocks.map(b => `<div class="blk ${b.intent}"><div class="grow">
       <div class="row between"><b>${esc(b.name)}</b>${b.tag ? `<span class="tag">${esc(b.tag)}</span>` : ''}</div>
       <div class="set-dots">${b.targets.map((t, i) => `<span class="${(b.logs[i] ?? 0) >= t ? 'hit' : 'miss'}">${b.logs[i] ?? 0}</span>`).join('')}<span class="muted small">obj. ${targetTxt(b)}</span></div>
@@ -778,6 +790,7 @@ function vProfile() {
     ${S.program?.active ? `<section class="card"><div class="row between"><b>🗺️ Programa por etapas</b><span class="muted small">Etapa ${Math.min(S.program.stage + 1, PG.STAGES.length)}/${PG.STAGES.length}</span></div>
       <p class="muted small">Si lo dejas, conservas tus niveles y etapas completadas; tus sesiones vuelven a la rotación normal.</p>
       <button class="btn ghost small" data-a="program-stop">${ui.confirm === 'prog' ? '¿Seguro? Toca otra vez' : 'Salir del programa'}</button></section>` : ''}
+    <section class="card row between" data-a="go" data-r="mygym"><div><b>🏋️ Cuenta MyGym</b><div class="muted small">${mg.user ? `Conectado como ${esc(mg.user.email)}` : 'Sin conectar'}</div></div><span class="chev">›</span></section>
     <section class="card">
       <div class="row between"><b>📏 Evaluaciones</b><button class="btn primary small" data-a="go" data-r="test">${td.due ? 'Hacer ahora' : 'Repetir'}</button></div>
       <p class="muted small">${td.due ? 'Toca evaluación.' : `Próxima en ${-td.days} días. Cada 4 semanas.`}</p>
@@ -1481,9 +1494,130 @@ document.body.insertAdjacentHTML('beforeend', `
   <button id="bz-fab" class="hidden" data-a="bz-open" aria-label="Llamar a ${CH.coachName(S)}">📣<i></i></button>
   <div id="bz" class="bz"><div class="bz-backdrop" data-a="bz-close"></div><div class="bz-sheet" id="bz-sheet" role="dialog" aria-label="${CH.coachName(S)}"></div></div>`);
 
+// ---------- MyGym ----------
+
+const DIFF = { beginner: 'Principiante', intermediate: 'Intermedio', advanced: 'Avanzado' };
+const fmtAgo = iso => {
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return m < 1 ? 'ahora mismo' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : fmtDate(iso);
+};
+// Vistas que muestran datos sincronizados y no tienen campos a medio escribir
+const onMygymPage = () => /^#\/(mygym|history|home|workout)/.test(location.hash) || !location.hash;
+
+// Sube lo pendiente y baja lo nuevo. quiet: en segundo plano, sin mensajes.
+async function mgSync({ quiet = false } = {}) {
+  if (!mg.user || mg.syncing || !S.profile || !navigator.onLine) return;
+  mg.syncing = true; mg.msg = null;
+  if (!quiet) rerender();
+  try {
+    const r = await MG.sync(S, { coach: CO.coachName(S), onSaved: persist });
+    if (r.down.length) { const fresh = C.checkAchievements(S); if (fresh.length) S.xp += fresh.length * 50; }
+    if (!quiet && !r.error) mg.msg = `✓ ${r.up} ${r.up === 1 ? 'entreno subido' : 'entrenos subidos'} · ${r.down.length} ${r.down.length === 1 ? 'nuevo' : 'nuevos'} de MyGym`;
+  } catch (e) {
+    (S.mygym = S.mygym || {}).lastError = e.message;
+    if (/Inicia sesión/.test(e.message)) mg.user = null; // la sesión caducó
+  } finally {
+    mg.syncing = false;
+    persist();
+    if (onMygymPage()) rerender();
+  }
+}
+
+async function mgLoadList(scope) {
+  mg.loading = scope; mg.listErr = null;
+  try { mg.lists[scope] = await MG.listWorkouts(scope); } catch (e) { mg.listErr = e.message; }
+  mg.loading = null;
+  if (location.hash.startsWith('#/mygym')) rerender();
+}
+
+async function mgLoadWorkout(id) {
+  mg.wLoading = id; mg.wErr = null;
+  try { mg.w = await MG.fetchWorkout(id); } catch (e) { mg.wErr = e.message; }
+  mg.wLoading = null;
+  if (location.hash.startsWith('#/mygym-w')) rerender();
+}
+
+function vMygym() {
+  const coach = esc(CO.coachName(S));
+  const head = `<header class="top"><button class="back" data-a="go" data-r="home">‹</button><h2>🏋️ MyGym</h2></header>`;
+  if (!mg.user) return page(`${head}
+    <section class="card"><p>Conecta tu cuenta de MyGym y ${coach} podrá:</p>
+      <ul class="plain small"><li>▶ Guiarte en las rutinas de MyGym: las tuyas y las de tu entrenador.</li>
+      <li>📤 Publicar en MyGym las rutinas que te prepara.</li>
+      <li>🔄 Tener el mismo historial en las dos apps.</li></ul></section>
+    <section class="card">
+      <label class="field">Email<input id="mg-email" type="email" autocomplete="username" inputmode="email"></label>
+      <label class="field">Contraseña<input id="mg-pass" type="password" autocomplete="current-password"></label>
+      ${mg.err ? `<p class="small warn-txt">${esc(mg.err)}</p>` : ''}
+      <button class="btn primary big" data-a="mg-login" ${mg.busy ? 'disabled' : ''}>${mg.busy ? 'Entrando…' : 'Entrar con mi cuenta de MyGym'}</button>
+      <p class="muted small">Usa el email y la contraseña de MyGym.</p>
+    </section>`, 'home');
+
+  const meta = S.mygym || {};
+  const pend = MGM.pendingUploads(S).length;
+  const scopes = [['mine', 'Mías'], ['following', 'De quien sigo'], ['public', 'Públicas']];
+  const list = mg.lists[mg.scope];
+  if (list === undefined && mg.loading !== mg.scope && !mg.listErr) setTimeout(() => mgLoadList(mg.scope));
+  const empty = { mine: 'Aún no tienes rutinas en MyGym. Créalas allí o envía aquí la sesión que te prepara el coach.', following: 'No sigues a nadie en MyGym. Sigue a tu entrenador desde MyGym y sus rutinas aparecerán aquí.', public: 'No hay rutinas públicas.' }[mg.scope];
+  return page(`${head}
+    <section class="card">
+      <div class="row between"><b>Conectado</b><button class="btn ghost small" data-a="mg-logout">Salir</button></div>
+      <div class="muted small">${esc(mg.user.email)}</div>
+      <p class="small muted">${meta.lastSync ? `Última sincronización: ${fmtAgo(meta.lastSync)}` : 'Aún sin sincronizar'}${pend ? ` · ${pend} ${pend === 1 ? 'entreno pendiente' : 'entrenos pendientes'} de subir` : ''}</p>
+      ${meta.lastError ? `<p class="small warn-txt">⚠️ ${esc(meta.lastError)}</p>` : ''}
+      ${mg.msg ? `<p class="small accent">${esc(mg.msg)}</p>` : ''}
+      <button class="btn ghost small" data-a="mg-sync" ${mg.syncing ? 'disabled' : ''}>${mg.syncing ? 'Sincronizando…' : '🔄 Sincronizar ahora'}</button>
+    </section>
+    <div class="chips">${scopes.map(([k, l]) => `<button class="${mg.scope === k ? 'on' : ''}" data-a="mg-scope" data-v="${k}">${l}</button>`).join('')}</div>
+    ${mg.listErr ? `<p class="small warn-txt">${esc(mg.listErr)}</p><button class="btn ghost small" data-a="mg-scope" data-v="${mg.scope}">Reintentar</button>`
+      : list === undefined ? '<p class="muted">Cargando rutinas…</p>'
+      : !list.length ? `<p class="muted">${esc(empty)}</p>`
+      : list.map(w => `<a class="list-item" href="#/mygym-w/${w.id}"><span>🏋️</span><div class="grow"><b>${esc(w.title)}</b><div class="muted small">${[
+          w.user_id !== mg.user.id && (w.user?.name || w.user?.username) ? `de ${esc(w.user.name || w.user.username)}` : '',
+          w.estimated_time ? `~${Math.max(1, Math.round(w.estimated_time / 60))} min` : '',
+          DIFF[w.difficulty] || '',
+        ].filter(Boolean).join(' · ')}</div></div><span class="chev">›</span></a>`).join('')}
+  `, 'home');
+}
+
+const exLine = e => `${e.sets || 1} × ${e.type === 'time' ? `${e.duration || 30}s` : `${e.reps || 10}${e.type === 'emom' ? ' cada minuto' : ''}`}${e.rest ? ` · descanso ${e.rest}s` : ''}`;
+
+function vMygymWorkout(id) {
+  const head = `<header class="top"><button class="back" data-a="go" data-r="mygym">‹</button><h2>Rutina de MyGym</h2></header>`;
+  if (mg.w?.id !== id) {
+    if (mg.wLoading !== id && !mg.wErr) setTimeout(() => mgLoadWorkout(id));
+    return page(`${head}${mg.wErr ? `<p class="small warn-txt">${esc(mg.wErr)}</p><button class="btn ghost" data-a="mg-retry" data-id="${esc(id)}">Reintentar</button>` : '<p class="muted">Cargando…</p>'}`);
+  }
+  const w = mg.w;
+  const author = w.user_id !== mg.user?.id ? (w.user?.name || w.user?.username) : null;
+  const n = w.sections.reduce((a, s) => a + s.exercises.length, 0);
+  return page(`${head}
+    <section class="card"><h2>${esc(w.title)}</h2>
+      <div class="muted small">${[author ? `de ${esc(author)}` : '', `${n} ejercicios`, w.estimated_time ? `~${Math.max(1, Math.round(w.estimated_time / 60))} min` : '', DIFF[w.difficulty] || ''].filter(Boolean).join(' · ')}</div>
+      ${w.description ? `<p class="small">${esc(w.description)}</p>` : ''}
+    </section>
+    ${w.sections.filter(s => s.exercises.length).map(s => `<section class="card"><div class="row between"><b>${esc(s.name || 'Sección')}</b>${s.type === 'linear' ? '<span class="tag">Circuito</span>' : ''}</div>
+      <ul class="plain">${s.exercises.map(e => `<li>${esc(e.name)} <span class="muted small">· ${exLine(e)}</span></li>`).join('')}</ul></section>`).join('')}
+    ${n ? `<button class="btn primary big" data-a="mg-start">▶ Hacerla con ${esc(CO.coachName(S))}</button>
+      <p class="muted small center">Calentamos primero, registras cada serie y al terminar queda guardada aquí y en MyGym.</p>` : '<p class="muted">Esta rutina no tiene ejercicios.</p>'}
+  `);
+}
+
+// Vista previa de una rutina de MyGym ya preparada (p. ej. al volver atrás antes de empezar)
+function vMygymPreview(s) {
+  return page(`
+    <header class="top"><button class="back" data-a="discard">‹</button><h2>${esc(s.title)}</h2></header>
+    <section class="card">${s.notes.map(n => `<p class="note"><span>${n.icon}</span>${esc(n.text)}</p>`).join('')}</section>
+    ${s.sections.map(sec => `<section><h3>${esc(sec.name || 'Sección')}${sec.order === 'linear' ? ' · circuito' : ''}</h3>${sec.blocks.map(i => blockCard(s.blocks[i], i)).join('')}</section>`).join('')}
+    <button class="btn primary big" data-a="begin">Empezar</button>
+    <button class="btn ghost" data-a="discard">Descartar</button>
+  `);
+}
+
 // ---------- Router ----------
 
 const VIEWS = {
+  mygym: vMygym, 'mygym-w': vMygymWorkout,
   home: vHome, checkin: vCheckin, preview: vPreview, run: vRun, summary: vSummary, program: vProgram, progress: vProgram, ex: vExercise, history: vHistory,
   workout: vWorkout, medals: vMedals, profile: vProfile, test: vTest, 'test-result': vTestResult, mobility: vMobility,
   routine: vRoutine, tech: vTech, analyze: vAnalyze,
@@ -1569,6 +1703,52 @@ const actions = {
     go('preview');
   },
   discard: () => { S.active = null; persist(); go('home'); },
+  'mg-login': async el => {
+    const email = document.getElementById('mg-email')?.value || '';
+    const pass = document.getElementById('mg-pass')?.value || '';
+    if (!email || !pass) { mg.err = 'Escribe tu email y tu contraseña de MyGym.'; rerender(); return; }
+    mg.busy = true; mg.err = null;
+    el.disabled = true; el.textContent = 'Entrando…'; // sin repintar, para no borrar lo escrito
+    try {
+      mg.user = await MG.signIn(email, pass);
+      mg.lists = {};
+      mgSync();
+    } catch (e) { mg.err = e.message; }
+    mg.busy = false;
+    rerender();
+  },
+  'mg-logout': async () => {
+    try { await MG.signOut(); } catch { /* sin red: se olvida la sesión local igualmente */ }
+    try { localStorage.removeItem('cc-mygym-auth'); } catch { /* nada */ }
+    Object.assign(mg, { user: null, lists: {}, w: null, msg: null, err: null });
+    rerender();
+  },
+  'mg-sync': () => mgSync(),
+  'mg-scope': el => {
+    const v = el.dataset.v;
+    if (mg.scope === v) delete mg.lists[v]; // tocar la pestaña activa (o Reintentar) recarga
+    mg.scope = v; mg.listErr = null;
+    rerender();
+  },
+  'mg-retry': () => { mg.wErr = null; rerender(); },
+  'mg-start': () => {
+    if (!mg.w) return;
+    S.active = { session: MGM.workoutToSession(mg.w), started: false, step: 0, phase: 'warmup' };
+    persist();
+    actions.begin();
+  },
+  'mg-publish': async () => {
+    const s = S.active?.session;
+    if (!s || mg.busy) return;
+    mg.busy = true; mg.err = null; rerender();
+    try {
+      s.mgPublished = await MG.publishSession(s, CO.coachName(S));
+      persist();
+      bzPush({ role: 'bruno', mood: 'happy', text: `Hecho: tu rutina de hoy ya está en MyGym. Si la haces allí, la veré en tu historial.` });
+    } catch (e) { mg.err = e.message; }
+    mg.busy = false;
+    rerender();
+  },
   begin: () => {
     T.say(SP.line('start'), voiceOn());
     Object.assign(S.active, { started: true, startedAt: new Date().toISOString(), step: 0, phase: 'warmup', warm: {} });
@@ -1908,3 +2088,8 @@ if ('serviceWorker' in navigator) {
 }
 // Mantener el resumen para el service worker al día
 if (S.profile) persist();
+// MyGym: sincronizar al abrir y al recuperar la conexión
+if (mg.user) {
+  MG.currentUser().then(u => { mg.user = u; if (u) mgSync({ quiet: true }); else if (onMygymPage()) rerender(); }).catch(() => { /* sin red: se reintentará al volver */ });
+}
+window.addEventListener('online', () => mgSync({ quiet: true }));

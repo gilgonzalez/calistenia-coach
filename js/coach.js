@@ -4,6 +4,7 @@ import {
   MODES, ACHIEVEMENTS, RANKS, MSG, PAIN_ZONES, WEEKDAYS_LONG, GOALS, PHASES,
 } from './data.js';
 import { sessionTracks, checkStage, stageInfo, stalledGoals } from './program.js';
+import { sectionSteps } from './mygym-map.js';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const dayKey = (d = new Date()) => {
@@ -306,6 +307,7 @@ export const modeInfo = (key, daysSince) => {
 };
 
 export function buildSteps(session) {
+  if (session.sections?.length) return sectionSteps(session); // rutina de MyGym
   const bl = session.blocks;
   const steps = [];
   if (session.format === 'superset') {
@@ -399,11 +401,13 @@ export function finishSession(state, session, startedAt) {
 
   const duration = Math.max(1, Math.round((now - new Date(startedAt || session.createdAt)) / 60000));
   const w = {
-    id: session.id, date: now.toISOString(), kind: 'training', template: session.template, mode: session.mode, format: session.format,
+    id: session.id, date: now.toISOString(), kind: 'training', template: session.template, templateName: session.templateName, mode: session.mode, format: session.format,
     checkin: session.checkin, duration, sets, reps, secs, perfect: res.perfect, attemptsHit: res.attemptsHit,
-    blocks: session.blocks.map(b => ({ exId: b.exId, track: b.track, level: b.level, intent: b.intent, name: b.name, type: b.type, side: b.side, targets: b.targets, logs: b.logs, rpe: b.rpe, skipped: b.skipped, tag: b.tag })),
+    blocks: session.blocks.map(b => ({ exId: b.exId, track: b.track, level: b.level, intent: b.intent, name: b.name, type: b.type, side: b.side, targets: b.targets, logs: b.logs, rpe: b.rpe, skipped: b.skipped, tag: b.tag, rest: b.rest, desc: b.desc })),
     xp: 0,
   };
+  // Rutina de MyGym: se registra contra ese workout al sincronizar
+  if (session.source === 'mygym') Object.assign(w, { source: 'mygym', mgWorkoutId: session.mgWorkoutId, title: session.title });
   // Récords personales (mejor serie por ejercicio)
   state.prs = state.prs || {};
   res.prs = [];
@@ -421,7 +425,7 @@ export function finishSession(state, session, startedAt) {
   w.prs = res.prs.length;
   w.levelUps = res.levelUps.map(l => l.track);
   state.workouts.push(w);
-  state.lastTemplate = session.template;
+  if (session.template) state.lastTemplate = session.template; // una rutina de MyGym no mueve la rotación A/B/C
   if (session.checkin?.weight) state.body.push({ date: now.toISOString(), weight: session.checkin.weight });
 
   res.achievements = checkAchievements(state);
