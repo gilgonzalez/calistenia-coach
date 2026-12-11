@@ -114,6 +114,22 @@ export async function publishSession(session, coach) {
   return data;
 }
 
+// ---------- Abrir MyGym ----------
+
+export const WEB_URL = 'https://mygymgigo.vercel.app';
+const APP_PACKAGE = 'com.mygym.app';
+
+// Android abre la app (y si no está instalada, la web) con un intent; iOS y escritorio, la web.
+export function workoutLinks(workoutId, ua = typeof navigator !== 'undefined' ? navigator.userAgent : '') {
+  const web = `${WEB_URL}/workout/${workoutId}`;
+  const android = /Android/i.test(ua);
+  return {
+    web,
+    open: android ? `intent://workout/${workoutId}#Intent;scheme=mygym;package=${APP_PACKAGE};S.browser_fallback_url=${encodeURIComponent(web)};end` : web,
+    app: android,
+  };
+}
+
 // ---------- Sincronización del historial ----------
 
 async function uploadWorkout(sb, w, coach) {
@@ -183,12 +199,14 @@ export async function sync(state, { coach = 'Bruno', onSaved = () => {} } = {}) 
   const since = meta.lastPull ? new Date(Date.parse(meta.lastPull) - 2 * 864e5).toISOString() : null;
   const started = new Date().toISOString();
   let down = [];
+  let linked = [];
   try {
     down = MAP.mergeLogs(state, await downloadLogs(sb, u.id, since));
+    linked = MAP.linkPlanned(state, down); // sesiones del coach hechas en MyGym
     meta.lastPull = started;
   } catch (e) { errors.push(e.message); }
 
   meta.lastSync = new Date().toISOString();
   meta.lastError = errors[0] || null;
-  return { up, down, pending: MAP.pendingUploads(state).length, error: meta.lastError };
+  return { up, down, linked, pending: MAP.pendingUploads(state).length, error: meta.lastError };
 }

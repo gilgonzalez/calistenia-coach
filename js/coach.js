@@ -344,6 +344,61 @@ export function buildSteps(session) {
 
 // ---------- Cierre de sesión: progresión, XP, correcciones ----------
 
+// Progresión por escaleras de un bloque: checkpoint cumplido dos veces = sube de nivel
+function progressBlock(state, b, logs, res, now) {
+  if (!(b.counts && !b.skipped && b.track)) return;
+  const base = logs.slice(0, b.baseSets);
+  const passed = base.every(v => v >= b.baseTarget) && (b.rpe == null || b.rpe <= 9);
+  const t = b.track;
+  if (passed) {
+    state.progress[t] = (state.progress[t] || 0) + 1;
+    state.struggle[t] = 0;
+    const max = TRACKS[t].levels.length - 1;
+    if (state.progress[t] >= 2 && state.levels[t] < max) {
+      const from = exerciseFor(state, t, state.levels[t]).name;
+      state.levels[t]++;
+      (state.levelLog = state.levelLog || []).push({ date: now.toISOString(), track: t, to: state.levels[t] });
+      state.progress[t] = 0;
+      state.levelUps = (state.levelUps || 0) + 1;
+      res.levelUps.push({ track: t, from, to: exerciseFor(state, t, state.levels[t]).name, level: state.levels[t] });
+      res.xp += 100;
+    }
+  } else {
+    state.progress[t] = 0;
+    const avg = base.reduce((a, v) => a + v, 0) / base.length;
+    if (avg < b.baseTarget * 0.5) {
+      state.struggle[t] = (state.struggle[t] || 0) + 1;
+      if (state.struggle[t] >= 3) res.regressions.push(t);
+    }
+  }
+}
+
+// Sesión del coach hecha en MyGym: MyGym no guarda las series, así que tu valoración las estima
+export const FEEDBACK = {
+  all: { f: 1, rpe: 8, label: 'Cumplí todo' },
+  most: { f: 0.8, rpe: 9, label: 'Me faltó algo' },
+  hard: { f: 0.45, rpe: 10, label: 'Muy lejos' },
+};
+export function applyExternalFeedback(state, w, grade) {
+  const g = FEEDBACK[grade];
+  if (!g || w.feedback !== 'pending') return null;
+  const now = new Date(w.date);
+  const res = { xp: 0, levelUps: [], regressions: [] };
+  let reps = 0;
+  for (const b of w.blocks) {
+    b.logs = b.targets.map(t => Math.max(0, Math.round(t * g.f)));
+    if (b.counts) b.rpe = g.rpe;
+    if (b.type === 'reps') reps += b.logs.reduce((a, v) => a + v, 0) * (b.side ? 2 : 1);
+    progressBlock(state, b, b.logs, res, now);
+  }
+  res.stageUps = checkStage(state);
+  res.xp += res.stageUps.length * 150;
+  Object.assign(w, { feedback: grade, reps, perfect: grade === 'all', levelUps: res.levelUps.map(l => l.track) });
+  w.xp += res.xp;
+  state.xp += res.xp;
+  return res;
+}
+
 export function finishSession(state, session, startedAt) {
   const now = new Date();
   const res = { xp: 50, levelUps: [], regressions: [], corrections: [], achievements: [], perfect: false, attemptsHit: 0 };
@@ -361,32 +416,7 @@ export function finishSession(state, session, startedAt) {
     if ((b.intent === 'main' || b.intent === 'adapted') && !hit) perfect = false;
     if (b.intent === 'attempt' && hit) res.attemptsHit++;
 
-    if (b.counts && !b.skipped && b.track) {
-      const base = logs.slice(0, b.baseSets);
-      const passed = base.every(v => v >= b.baseTarget) && (b.rpe == null || b.rpe <= 9);
-      const t = b.track;
-      if (passed) {
-        state.progress[t] = (state.progress[t] || 0) + 1;
-        state.struggle[t] = 0;
-        const max = TRACKS[t].levels.length - 1;
-        if (state.progress[t] >= 2 && state.levels[t] < max) {
-          const from = exerciseFor(state, t, state.levels[t]).name;
-          state.levels[t]++;
-          (state.levelLog = state.levelLog || []).push({ date: now.toISOString(), track: t, to: state.levels[t] });
-          state.progress[t] = 0;
-          state.levelUps = (state.levelUps || 0) + 1;
-          res.levelUps.push({ track: t, from, to: exerciseFor(state, t, state.levels[t]).name, level: state.levels[t] });
-          res.xp += 100;
-        }
-      } else {
-        state.progress[t] = 0;
-        const avg = base.reduce((a, v) => a + v, 0) / base.length;
-        if (avg < b.baseTarget * 0.5) {
-          state.struggle[t] = (state.struggle[t] || 0) + 1;
-          if (state.struggle[t] >= 3) res.regressions.push(t);
-        }
-      }
-    }
+    progressBlock(state, b, logs, res, now);
 
     // Correcciones
     if (b.skipped) {

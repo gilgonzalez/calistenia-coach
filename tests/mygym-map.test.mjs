@@ -77,7 +77,7 @@ test('una sesión del coach se publica como workout privado válido para MyGym',
   assert.deepEqual(w.sections.map(x => x.name), ['Calentamiento', 'Bloque principal', 'Vuelta a la calma']);
   const main = w.sections[1].exercises;
   assert.equal(main.length, 2, 'los bloques saltados no se publican');
-  assert.deepEqual(main[0], { name: 'Flexiones', description: '', type: 'reps', sets: 3, reps: 10, duration: null, rest: 90, muscle_groups: ['Empuje'], equipment: [] });
+  assert.deepEqual(main[0], { catalog_id: null, name: 'Flexiones', description: '', type: 'reps', sets: 3, reps: 10, duration: null, rest: 90, muscle_groups: ['Empuje'], equipment: [] });
   assert.equal(main[1].type, 'time');
   assert.equal(main[1].duration, 20);
   assert.equal(w.sections[2].exercises[0].duration, 60, 'por lado = el doble');
@@ -193,4 +193,72 @@ test('sin nada reciente en MyGym la sesión no cambia', () => {
   st.profile = profile();
   MAP.mergeLogs(st, [legLog('A', 80)]);
   assert.ok(!C.buildSession(st, fine).notes.some(n => n.icon === '🏋️'));
+});
+
+// ---------- Sesiones del coach hechas en MyGym ----------
+
+import { CATALOG_BY_ID } from '../js/mygym-catalog.js';
+import { workoutLinks } from '../js/mygym.js';
+
+const daySession = () => {
+  const st = defaultState();
+  st.profile = { name: 'Test', trainingDays: [1, 2, 3, 4, 5, 6, 0], equip: { bar: true, dips: true }, goal: 'general', createdAt: new Date().toISOString() };
+  return { st, s: C.buildSession(st, { energy: 3, sleep: 3, motivation: 3, soreness: { upper: 0, lower: 0, core: 0 }, pain: [], time: 40 }) };
+};
+
+test('la rutina enviada a MyGym usa los ejercicios de su catálogo cuando hay equivalente', () => {
+  const { s } = daySession();
+  const w = MAP.sessionToWorkoutInput(s, { coach: 'Bruno' });
+  const all = w.sections.flatMap(x => x.exercises);
+  const main = w.sections.find(x => x.name === 'Bloque principal').exercises;
+  assert.ok(all.filter(e => e.catalog_id).length >= main.length, 'la mayoría con ejercicio de MyGym');
+  for (const b of s.blocks) if (CATALOG_BY_ID[b.exId]) assert.ok(main.some(e => e.catalog_id === CATALOG_BY_ID[b.exId]), b.name);
+  assert.ok(Object.values(CATALOG_BY_ID).every(id => /^[0-9a-f-]{36}$/.test(id)));
+});
+
+test('al volver de MyGym la sesión se vincula, avanza la rotación y espera valoración', () => {
+  const { st, s } = daySession();
+  st.lastTemplate = 'C';
+  st.mygym = { planned: { [s.id]: MAP.planEntry(s, 'wk-1') } };
+  const added = MAP.mergeLogs(st, [{ id: 'L9', workout_id: 'wk-1', completed_at: new Date().toISOString(), duration_seconds: 2400, xp_earned: 200, source: 'mygym', workouts: { title: 'Bruno: x' } }]);
+  const linked = MAP.linkPlanned(st, added);
+  assert.equal(linked.length, 1);
+  const w = linked[0];
+  assert.equal(w.feedback, 'pending');
+  assert.equal(st.lastTemplate, s.template);
+  assert.deepEqual(w.blocks.map(b => b.track), s.blocks.map(b => b.track));
+  assert.deepEqual(st.mygym.planned, {});
+});
+
+test('valorar "cumplí todo" dos veces sube de nivel como si se hubiera hecho aquí', () => {
+  const { st, s } = daySession();
+  const track = s.blocks.find(b => b.counts).track;
+  const before = st.levels[track];
+  for (const id of ['A', 'B']) {
+    const w = { id, date: new Date().toISOString(), kind: 'training', imported: true, xp: 0, feedback: 'pending', blocks: MAP.planEntry(s, 'x').blocks };
+    st.workouts.push(w);
+    assert.ok(C.applyExternalFeedback(st, w, 'all'));
+    assert.equal(w.feedback, 'all');
+    assert.equal(C.applyExternalFeedback(st, w, 'all'), null, 'solo una vez');
+  }
+  assert.equal(st.levels[track], before + 1);
+});
+
+test('valorar "muy lejos" no sube y acumula dificultad', () => {
+  const { st, s } = daySession();
+  const track = s.blocks.find(b => b.counts).track;
+  const w = { id: 'A', date: new Date().toISOString(), kind: 'training', imported: true, xp: 0, feedback: 'pending', blocks: MAP.planEntry(s, 'x').blocks };
+  st.workouts.push(w);
+  C.applyExternalFeedback(st, w, 'hard');
+  assert.equal(st.progress[track], 0);
+  assert.equal(st.struggle[track], 1);
+});
+
+test('enlaces: Android abre la app con vuelta a la web; el resto, la web', () => {
+  const a = workoutLinks('abc', 'Mozilla/5.0 (Linux; Android 14)');
+  assert.ok(a.app && a.open.startsWith('intent://workout/abc#Intent;scheme=mygym;package=com.mygym.app'));
+  assert.ok(a.open.includes(encodeURIComponent('https://mygymgigo.vercel.app/workout/abc')));
+  const i = workoutLinks('abc', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)');
+  assert.equal(i.app, false);
+  assert.equal(i.open, 'https://mygymgigo.vercel.app/workout/abc');
 });

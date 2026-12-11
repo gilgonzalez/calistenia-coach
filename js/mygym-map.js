@@ -1,6 +1,7 @@
 // Traducción entre el formato de MyGym (workouts con secciones) y el de este coach (sesiones con bloques).
 // Sin red ni DOM: todo lo que toca Supabase vive en mygym.js.
 import { TRACKS, WARMUP, COOLDOWN } from './data.js';
+import { catalogIdFor } from './mygym-catalog.js';
 
 const rid = () => Math.random().toString(36).slice(2, 10);
 const posInt = (v, def) => (Number.isFinite(+v) && +v > 0 ? Math.round(+v) : def);
@@ -74,6 +75,7 @@ const exerciseInput = b => {
   const timed = b.type === 'time';
   const top = Math.max(1, ...(b.targets || [1]));
   return {
+    catalog_id: catalogIdFor(b), // ejercicio de MyGym equivalente (con miniatura y tutorial)
     name: b.name,
     description: b.desc || '',
     type: timed ? 'time' : 'reps',
@@ -87,6 +89,7 @@ const exerciseInput = b => {
 };
 
 const routineInput = it => ({
+  catalog_id: catalogIdFor(it),
   name: it.name,
   description: it.desc || '',
   type: it.reps ? 'reps' : 'time',
@@ -239,4 +242,34 @@ export function mergeLogs(state, logs) {
 }
 
 // Entrenos hechos aquí que aún no están en MyGym
+// ---------- Sesión del coach para hacer en MyGym ----------
+
+// Lo mínimo de la sesión para, al volver, saber qué se entrenó y aplicar la progresión
+export function planEntry(session, workoutId, now = new Date()) {
+  return {
+    workoutId, at: now.toISOString(), id: session.id, template: session.template, templateName: session.templateName, mode: session.mode, format: session.format,
+    blocks: session.blocks.map(b => ({
+      exId: b.exId, track: b.track, level: b.level, intent: b.intent, name: b.name, type: b.type, side: b.side,
+      targets: b.targets, baseSets: b.baseSets, baseTarget: b.baseTarget, counts: b.counts, rest: b.rest, tag: b.tag,
+      logs: [], rpe: null, skipped: false,
+    })),
+  };
+}
+
+// Registros de MyGym que corresponden a una sesión del coach enviada allí: se vinculan,
+// toman sus bloques (escaleras exactas), avanzan la rotación A/B/C y quedan pendientes de valorar.
+export function linkPlanned(state, imported) {
+  const planned = state.mygym?.planned || {};
+  const linked = [];
+  for (const w of imported) {
+    const p = Object.values(planned).find(x => x.workoutId && x.workoutId === w.mgWorkoutId);
+    if (!p) continue;
+    Object.assign(w, { coachSession: p.id, blocks: p.blocks, templateName: p.templateName, feedback: 'pending' });
+    if (p.template) state.lastTemplate = p.template;
+    delete planned[p.id];
+    linked.push(w);
+  }
+  return linked;
+}
+
 export const pendingUploads = state => state.workouts.filter(w => w.kind === 'training' && !w.imported && !w.mg?.logId);
