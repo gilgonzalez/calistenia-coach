@@ -81,7 +81,7 @@ export async function fetchWorkout(id) {
       user:users!user_id(id, username, name),
       workout_sections(order_index, sections(id, name, type,
         section_exercises(id, order_index, type, sets, reps, duration, rest,
-          exercises(id, name, description, type,
+          exercises(id, name, description,
             tutorial:exercise_tutorials(steps:exercise_tutorial_steps(order_index, title, description))))))`)
     .eq('id', id).single();
   fail(error, 'Rutina');
@@ -94,7 +94,7 @@ export async function fetchWorkout(id) {
         const tut = one(se.exercises?.tutorial);
         return {
           id: se.exercises?.id, name: se.exercises?.name, description: se.exercises?.description,
-          type: se.type || se.exercises?.type || 'reps', sets: se.sets, reps: se.reps, duration: se.duration, rest: se.rest,
+          type: se.type || 'reps', sets: se.sets, reps: se.reps, duration: se.duration, rest: se.rest,
           tutorial: tut ? { steps: (tut.steps || []).sort((a, b) => a.order_index - b.order_index) } : null,
         };
       }),

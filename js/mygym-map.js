@@ -135,7 +135,6 @@ export function sessionToWorkoutInput(s, { coach = 'Bruno', title } = {}) {
     estimated_time: minutes * 60, // MyGym lo guarda en segundos
     exp_earned: minutes * 10, // misma fórmula base que el editor de MyGym
 
-    audio: [],
     sections,
   };
 }
