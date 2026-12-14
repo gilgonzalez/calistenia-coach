@@ -16,6 +16,8 @@ import * as SP from './speech.js';
 import * as CO from './coaches.js';
 import * as MG from './mygym.js';
 import * as MGM from './mygym-map.js';
+import * as PH from './photos.js';
+import * as PDB from './photo-db.js';
 
 let S = load();
 const ui = { ck: null, summary: null, testResult: null, test: {}, ob: null, cur: null, curKey: null, beeped: false, confirm: null, routine: null, an: null, editing: null, spoken: null, chatBusy: false, rec: null };
@@ -273,6 +275,7 @@ function vHome() {
       ${msg.extra.map(e => `<p class="coach-extra">• ${esc(e)}</p>`).join('')}
     </section>
     ${cta}
+    ${PH.photoDue(S).due ? photoHomeCard() : ''}
     ${review ? `<section class="card review ${review.level}">
       <div class="row between"><b>📋 Revisión de tu semana</b><span class="muted small">${review.done}/${review.target} sesiones</span></div>
       <div class="stats mini"><div><b>${review.reps}</b><span>reps</span></div><div><b>${review.minutes}</b><span>min</span></div><div><b>${review.prs}</b><span>récords</span></div><div><b>${review.ups.length}</b><span>niveles</span></div></div>
@@ -319,6 +322,7 @@ function vHome() {
     </section>`).join('')}
     ${Object.entries(S.mygym?.planned || {}).filter(([, p]) => Date.now() - Date.parse(p.at) < 2 * 864e5).map(([id, p]) => `<section class="card row between" data-a="go" data-r="mygym-go/${id}">
       <div><b>🏋️ Pendiente en MyGym: ${esc(p.templateName || 'tu sesión')}</b><div class="muted small">Ábrela allí; al acabar, vuelve aquí.</div></div><span class="chev">›</span></section>`).join('')}
+    ${PH.photoDue(S).due ? '' : photoHomeCard()}
     <section class="card row between" data-a="go" data-r="mygym"><div><b>🏋️ Rutinas de MyGym</b><div class="muted small">${mg.user ? `Entrénalas con ${esc(CO.coachName(S))} · historial sincronizado` : 'Conecta tu cuenta para sincronizar las dos apps'}</div></div><span class="chev">›</span></section>
     <section class="card tip"><span>${tip.icon}</span><div><b>Consejo del coach</b><p class="small">${esc(tip.text)}</p></div></section>
     ${last ? `<section class="card row between" data-a="go" data-r="workout/${last.id}"><div><b>Último entreno</b><div class="muted small">${fmtDate(last.date)} · ${C.modeInfo(last.mode).emoji} ${C.modeInfo(last.mode).label} · ${last.duration} min · +${last.xp} XP</div></div><span class="chev">›</span></section>` : ''}
@@ -834,6 +838,7 @@ function vProfile() {
       <div class="row"><input id="w-in" type="number" inputmode="decimal" step="0.1" placeholder="kg" class="grow"><button class="btn primary" data-a="add-weight">Añadir</button></div>
       ${lineChart(S.body.slice(-20).map(b => ({ y: b.weight, label: new Date(b.date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }) })), { suffix: '' })}
     </section>
+    <section class="card row between" data-a="go" data-r="photos"><div><b>📸 Seguimiento visual</b><div class="muted small">${(S.photos || []).length ? `${S.photos.length} ${S.photos.length === 1 ? 'seguimiento' : 'seguimientos'} · último el ${fmtDay(S.photos[S.photos.length - 1].date)}` : 'Fotos guiadas con silueta para ver tu cambio'}</div></div><span class="chev">›</span></section>
     <section class="card">
       <b>📅 Días de entreno</b>
       <div class="days">${[1, 2, 3, 4, 5, 6, 0].map(i => `<button class="${p.trainingDays.includes(i) ? 'on' : ''}" data-a="day" data-v="${i}">${WEEKDAYS[i]}</button>`).join('')}</div>
@@ -879,7 +884,7 @@ function vProfile() {
     </section>
     <section class="card">
       <b>💾 Tus datos</b>
-      <p class="muted small">Todo se guarda solo en este dispositivo. Haz copias de seguridad de vez en cuando.</p>
+      <p class="muted small">Todo se guarda solo en este dispositivo. Haz copias de seguridad de vez en cuando. Las fotos del seguimiento visual no van en la copia (pesan demasiado): se quedan en el móvil.</p>
       <div class="row"><button class="btn ghost" data-a="export">Exportar</button><label class="btn ghost">Importar<input type="file" accept="application/json" id="import" hidden></label></div>
       <button class="btn danger small" data-a="progress-reset-ask">Reiniciar progreso (ejercicios y rutinas a 0)</button>
       ${ui.confirm === 'progress-reset' ? dialog('¿Reiniciar tu progreso?', 'Se borran tus entrenos, niveles, evaluaciones, XP y logros. Se conservan tu perfil, tus ajustes y la conexión con MyGym. No se puede deshacer (salvo que tengas una copia exportada).', 'Cancelar', 'Reiniciar', 'progress-reset') : ''}
@@ -1685,9 +1690,297 @@ function vMygymPreview(s) {
   `);
 }
 
+// ---------- Seguimiento visual (fotos de progreso) ----------
+
+const FRAME = 3 / 4; // visor vertical 3:4
+const cam = { stream: null, facing: null, timer: null };
+const fmtDay = d => new Date(d).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function stopCamera() {
+  if (cam.timer) { clearInterval(cam.timer); cam.timer = null; }
+  cam.stream?.getTracks().forEach(t => t.stop());
+  cam.stream = null; cam.facing = null;
+}
+
+async function attachCamera() {
+  const ph = ui.ph;
+  if (!document.getElementById('ph-video') || !ph) return;
+  if (!navigator.mediaDevices?.getUserMedia) { ph.camErr = 'Este navegador no deja usar la cámara en directo.'; rerender(); return; }
+  try {
+    if (!cam.stream || cam.facing !== ph.facing) {
+      stopCamera();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: ph.facing, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+      if (ui.ph !== ph || ph.step !== 'shot' || !location.hash.startsWith('#/photo-wizard')) { stream.getTracks().forEach(t => t.stop()); return; } // se fue mientras pedía permiso
+      cam.stream = stream; cam.facing = ph.facing;
+    }
+    const live = document.getElementById('ph-video');
+    if (live && live.srcObject !== cam.stream) { live.srcObject = cam.stream; live.play().catch(() => { /* autoplay */ }); }
+  } catch (e) {
+    ph.camErr = e?.name === 'NotAllowedError' ? 'No has dado permiso para usar la cámara.' : 'No se pudo abrir la cámara.';
+    rerender();
+  }
+}
+
+// Captura lo mismo que se ve en el visor (recorte 3:4, en espejo si es la cámara frontal)
+function grabFrame(source, sw0, sh0, mirror) {
+  let sx = 0, sy = 0, sw = sw0, sh = sh0;
+  if (sw0 / sh0 > FRAME) { sw = sh0 * FRAME; sx = (sw0 - sw) / 2; } else { sh = sw0 / FRAME; sy = (sh0 - sh) / 2; }
+  const scale = Math.min(1, 1600 / sh);
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(sw * scale); cv.height = Math.round(sh * scale);
+  const ctx = cv.getContext('2d');
+  if (mirror) { ctx.translate(cv.width, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+  return new Promise((res, rej) => cv.toBlob(b => (b ? res(b) : rej(new Error('No se pudo crear la foto'))), 'image/jpeg', 0.86));
+}
+
+function setPending(blob) {
+  const ph = ui.ph;
+  if (!ph) return;
+  if (ph.pending) URL.revokeObjectURL(ph.pending.url);
+  ph.pending = { blob, url: URL.createObjectURL(blob) };
+  ph.step = 'review'; ph.showSil = false;
+  stopCamera();
+  rerender();
+}
+
+async function snapNow() {
+  const v = document.getElementById('ph-video');
+  if (!v || !v.videoWidth) { toast('📷 La cámara aún no está lista.'); return; }
+  beep(1);
+  try { setPending(await grabFrame(v, v.videoWidth, v.videoHeight, ui.ph.facing === 'user')); } catch (e) { toast(`⚠️ ${esc(e.message)}`); }
+}
+
+// Foto hecha con la cámara del sistema o elegida de la galería: se recorta y reduce igual
+async function photoFromFile(file) {
+  try {
+    const bmp = await createImageBitmap(file);
+    setPending(await grabFrame(bmp, bmp.width, bmp.height, false));
+  } catch { toast('⚠️ No se pudo leer esa imagen.'); }
+}
+
+function startCountdown() {
+  const ph = ui.ph;
+  if (cam.timer) return;
+  let left = ph.timer ?? PH.POSES[ph.queue[ph.i]].timer;
+  if (!left) { snapNow(); return; }
+  T.say(`Colócate. Foto en ${left} segundos.`, voiceOn());
+  const el = document.getElementById('ph-count');
+  const btn = document.getElementById('ph-shoot');
+  if (btn) { btn.textContent = '✋ Cancelar'; btn.dataset.a = 'ph-cancel'; }
+  const show = () => { if (el) { el.textContent = left; el.classList.remove('hidden'); } };
+  show();
+  cam.timer = setInterval(() => {
+    left--;
+    if (left <= 0) { clearInterval(cam.timer); cam.timer = null; snapNow(); return; }
+    show();
+    if (left <= 3) { beep(1); T.say(String(left), voiceOn()); }
+  }, 1000);
+}
+
+async function savePhotoSession() {
+  const ph = ui.ph;
+  ph.saving = true; ph.saveErr = null; rerender();
+  const id = C.uid();
+  const date = new Date().toISOString();
+  const shots = [];
+  try {
+    for (const pose of ph.queue) {
+      const blob = ph.shots[pose];
+      if (!blob) continue;
+      const key = `${id}-${pose}`;
+      await PDB.putPhoto(key, blob);
+      shots.push({ pose, key });
+    }
+  } catch (e) {
+    PDB.deletePhotos(shots.map(x => x.key)).catch(() => { /* nada que limpiar */ });
+    ph.saving = false; ph.saveErr = e?.message || String(e); rerender(); return;
+  }
+  const prev = (S.photos || []).slice(-1)[0];
+  S.photos = [...(S.photos || []), { id, date, mode: ph.mode, shots, weight: PH.weightNear(S, date) }];
+  delete S.settings.photoSnooze;
+  const fresh = C.checkAchievements(S);
+  S.xp += 40 + fresh.length * 50;
+  const name = S.profile.name;
+  bzPush({ role: 'bruno', mood: 'proud', text: prev
+    ? `Fotos guardadas, ${name}. Compáralas con las del ${fmtDay(prev.date)}: los cambios de verdad se ven así, no en el espejo de cada día.`
+    : `Fotos de inicio guardadas, ${name}. Dentro de ${Math.round(PH.photoDue(S).every / 7)} semanas te pido las siguientes y comparamos.` });
+  persist();
+  if (ph.pending) URL.revokeObjectURL(ph.pending.url);
+  Object.assign(ph, { saved: id, step: 'done', saving: false, shots: {}, pending: null });
+  navigator.storage?.persist?.();
+  T.say(prev ? 'Seguimiento guardado. Vamos a comparar.' : 'Fotos de inicio guardadas.', voiceOn());
+  rerender();
+  setTimeout(confetti, 200);
+  announce(fresh);
+}
+
+function phCompare(pose, a, b) {
+  const sa = PH.shotOf(a, pose), sb = PH.shotOf(b, pose);
+  if (!sa || !sb) return '';
+  const days = Math.round((Date.parse(b.date) - Date.parse(a.date)) / 864e5);
+  const dw = a.weight && b.weight ? +(b.weight - a.weight).toFixed(1) : null;
+  return `<div class="ph-cmp" style="--x:50%">
+      <img data-photo="${sb.key}" alt="Ahora">
+      <div class="ph-cmp-top"><img data-photo="${sa.key}" alt="Antes"></div>
+      <i class="ph-cmp-bar"></i>
+      <span class="ph-tag l">${fmtDay(a.date)}${a.weight ? ` · ${a.weight} kg` : ''}</span>
+      <span class="ph-tag r">${fmtDay(b.date)}${b.weight ? ` · ${b.weight} kg` : ''}</span>
+      <input type="range" min="0" max="100" value="50" data-ph-slide aria-label="Deslizar entre antes y después">
+    </div>
+    <p class="muted small center">Desliza para comparar · ${days} días${dw != null ? ` · ${dw > 0 ? '+' : ''}${dw} kg` : ''}</p>`;
+}
+
+function vPhotos() {
+  const list = S.photos || [];
+  const due = PH.photoDue(S);
+  const poses = PH.comparablePoses(S);
+  const cmp = ui.phCmp || (ui.phCmp = {});
+  if (!poses.includes(cmp.pose)) cmp.pose = poses[0];
+  const withPose = cmp.pose ? list.filter(s => PH.shotOf(s, cmp.pose)) : [];
+  const a = withPose.find(s => s.id === cmp.a) || withPose[0];
+  const b = withPose.find(s => s.id === cmp.b) || withPose[withPose.length - 1];
+  return page(`
+    <header class="top"><button class="back" data-a="go" data-r="home">‹</button><h2>📸 Seguimiento visual</h2></header>
+    <p class="muted">Fotos guiadas, siempre iguales, para ver cómo cambia tu cuerpo de verdad. <b>Se guardan solo en este móvil.</b></p>
+    <button class="btn primary big" data-a="ph-start">📸 Realizar seguimiento</button>
+    <p class="muted small center">${list.length ? (due.due ? '¡Toca ya!' : `Próximo seguimiento en ${due.days} ${due.days === 1 ? 'día' : 'días'}`) : 'Empieza con tus fotos de inicio'}</p>
+    ${poses.length ? `<section class="card">
+      <b>Antes y después</b>
+      <div class="chips">${poses.map(p => `<button class="${cmp.pose === p ? 'on' : ''}" data-a="ph-cmp" data-v="${p}">${PH.POSES[p].icon} ${PH.POSES[p].name}</button>`).join('')}</div>
+      ${withPose.length > 2 ? `<div class="row ph-pick">
+        <select data-ph-cmp="a">${withPose.map(s => `<option value="${s.id}" ${s.id === a.id ? 'selected' : ''}>${fmtDay(s.date)}</option>`).join('')}</select>
+        <span>→</span>
+        <select data-ph-cmp="b">${withPose.map(s => `<option value="${s.id}" ${s.id === b.id ? 'selected' : ''}>${fmtDay(s.date)}</option>`).join('')}</select></div>` : ''}
+      ${phCompare(cmp.pose, a, b)}
+    </section>` : list.length ? '<section class="card"><b>Antes y después</b><p class="muted small">En tu próximo seguimiento podrás comparar las fotos deslizando.</p></section>' : ''}
+    <section class="card">
+      <b>⏰ ¿Cada cuánto te lo recuerdo?</b>
+      <div class="seg">${PH.PHOTO_EVERY_OPTIONS.map(([v, l]) => `<button class="${due.every === v ? 'on' : ''}" data-a="ph-every" data-v="${v}">${l}</button>`).join('')}</div>
+      <p class="muted small">${esc(CO.coachName(S))} te lo pedirá en la pantalla de inicio. Cada 4 semanas es lo ideal: con menos tiempo apenas se notan los cambios.</p>
+    </section>
+    ${list.length ? `<h3>Tus seguimientos</h3>${[...list].reverse().map(s => `<section class="card">
+      <div class="row between"><b>${fmtDay(s.date)}</b><span class="muted small">${s.mode === 'parts' ? 'Por partes' : 'Cuerpo entero'}${s.weight ? ` · ${s.weight} kg` : ''}</span></div>
+      <div class="ph-grid">${s.shots.map(x => `<button class="ph-thumb" data-a="ph-big" data-k="${x.key}"><img data-photo="${x.key}" alt="${esc(PH.POSES[x.pose]?.name)}"><span>${esc(PH.POSES[x.pose]?.name || x.pose)}</span></button>`).join('')}</div>
+      <button class="btn ghost small" data-a="ph-del" data-id="${s.id}">${ui.confirm === 'ph-' + s.id ? '¿Seguro? Toca otra vez' : 'Borrar'}</button>
+    </section>`).join('')}` : `<section class="card"><b>Cómo funciona</b>${PH.TIPS.map(([i, t]) => `<p class="small">${i} ${esc(t)}</p>`).join('')}</section>`}
+    ${ui.phBig ? `<div class="ph-light" data-a="ph-big"><img data-photo="${ui.phBig}" alt=""><span class="small">Toca para cerrar</span></div>` : ''}
+  `);
+}
+
+function vPhotoWizard() {
+  if (!ui.ph) { startPhotoWizard(); return ''; }
+  const ph = ui.ph;
+  const coachN = esc(CO.coachName(S));
+  const exitBtn = '<button class="back" data-a="ph-exit">‹</button>';
+
+  if (ph.step === 'intro') {
+    const first = !(S.photos || []).length;
+    return page(`
+      <header class="top">${exitBtn}<h2>📸 Seguimiento visual</h2></header>
+      <section class="coach neutral"><div class="coach-head">${mascot('happy', { size: 44, coach: CO.coachId(S) })}<b>${coachN}</b></div>
+        <p>${first ? 'Vamos con tus fotos de inicio. En cada una te digo cómo ponerte y te marco la silueta para que siempre salgan igual.' : 'Mismo sitio, misma luz y misma postura que la última vez. Te enseño la foto anterior para que la clavemos.'}</p></section>
+      <b>¿Qué quieres fotografiar?</b>
+      <div class="seg">${[['full', '🧍 Cuerpo entero'], ['parts', '💪 Por partes']].map(([v, l]) => `<button class="${ph.mode === v ? 'on' : ''}" data-a="ph-set" data-k="mode" data-v="${v}">${l}</button>`).join('')}</div>
+      ${ph.mode === 'full'
+        ? `<p class="muted small">3 fotos: ${PH.FULL_POSES.map(p => `${PH.POSES[p].icon} ${PH.POSES[p].name}`).join(' · ')}</p>`
+        : `<div class="chips">${PH.PART_POSES.map(p => `<button class="${ph.parts.includes(p) ? 'on' : ''}" data-a="ph-part" data-v="${p}">${PH.POSES[p].icon} ${PH.POSES[p].name}</button>`).join('')}</div>`}
+      <section class="card"><b>Antes de empezar</b>${PH.TIPS.map(([i, t]) => `<p class="small">${i} ${esc(t)}</p>`).join('')}</section>
+      <b>Cámara</b>
+      <div class="seg">${[['user', '🤳 Frontal (te ves)'], ['environment', '📷 Trasera']].map(([v, l]) => `<button class="${ph.facing === v ? 'on' : ''}" data-a="ph-set" data-k="facing" data-v="${v}">${l}</button>`).join('')}</div>
+      <p class="muted small">Con la frontal te ves en la pantalla y puedes encajarte en la silueta. La trasera saca mejor foto, pero necesitas que alguien te ayude.</p>
+      <button class="btn primary big" data-a="ph-begin" ${ph.mode === 'parts' && !ph.parts.length ? 'disabled' : ''}>Empezar</button>
+    `);
+  }
+
+  if (ph.step === 'done') {
+    const list = S.photos || [];
+    const s = list.find(x => x.id === ph.saved);
+    const prev = s ? list.slice(0, list.indexOf(s)).reverse().find(o => s.shots.some(x => PH.shotOf(o, x.pose))) : null;
+    const pose = prev && s.shots.find(x => PH.shotOf(prev, x.pose))?.pose;
+    return page(`
+      <header class="top"><h2>✅ Seguimiento guardado</h2></header>
+      ${s ? `<div class="ph-grid">${s.shots.map(x => `<div class="ph-thumb"><img data-photo="${x.key}" alt=""><span>${esc(PH.POSES[x.pose].name)}</span></div>`).join('')}</div>` : ''}
+      ${pose ? `<h3>${PH.POSES[pose].icon} ${PH.POSES[pose].name}: antes y ahora</h3>${phCompare(pose, prev, s)}` : `<p class="muted">Las próximas fotos te las pido dentro de ${Math.round(PH.photoDue(S).every / 7)} semanas, y entonces comparamos.</p>`}
+      <button class="btn primary big" data-a="ph-finish" data-r="photos">Ver mi seguimiento</button>
+      <button class="btn ghost big" data-a="ph-finish" data-r="home">Volver al inicio</button>
+    `);
+  }
+
+  const poseId = ph.queue[ph.i];
+  const pose = PH.POSES[poseId];
+  const ghost = PH.lastShot(S, poseId);
+  const guide = ghost && ph.guide === 'ghost' ? 'ghost' : 'sil';
+  const progress = `<div class="ph-steps">${ph.queue.map((p, i) => `<i class="${i < ph.i ? 'done' : i === ph.i ? 'now' : ''}"></i>`).join('')}</div>`;
+  const head = `<header class="top">${exitBtn}<div><div class="muted small">Foto ${ph.i + 1} de ${ph.queue.length}</div><h2>${pose.icon} ${esc(pose.name)}</h2></div></header>${progress}`;
+
+  if (ph.step === 'review') {
+    return page(`${head}
+      <div class="ph-frame">
+        <img src="${ph.pending.url}" alt="Tu foto">
+        ${ph.showSil ? PH.silhouetteSVG(poseId, { frame: FRAME }) : ''}
+      </div>
+      <div class="row center"><button class="btn ghost small" data-a="ph-set" data-k="showSil" data-v="${ph.showSil ? '' : '1'}">${ph.showSil ? 'Ocultar silueta' : 'Comprobar con la silueta'}</button></div>
+      <p class="muted small center">¿Sale entero lo que toca, con buena luz y sin moverte?</p>
+      ${ph.saveErr ? `<p class="warn-txt">No se pudo guardar: ${esc(ph.saveErr)}</p>` : ''}
+      <div class="row ph-actions">
+        <button class="btn ghost grow" data-a="ph-retake" ${ph.saving ? 'disabled' : ''}>↺ Repetir</button>
+        <button class="btn primary grow" data-a="ph-accept" ${ph.saving ? 'disabled' : ''}>${ph.saving ? 'Guardando…' : ph.i + 1 < ph.queue.length ? '✓ Siguiente' : '✓ Guardar'}</button>
+      </div>
+    `);
+  }
+
+  // Disparo: cámara en directo con la silueta (o la foto anterior) encima
+  const timer = ph.timer ?? pose.timer;
+  return page(`${head}
+    <ol class="ph-how">${pose.steps.map(t => `<li class="small">${esc(t)}</li>`).join('')}</ol>
+    ${ph.camErr ? `<section class="card warn"><b>📷 ${esc(ph.camErr)}</b><p class="small">Puedes hacer la foto con la cámara del móvil siguiendo esta silueta:</p>
+        <div class="ph-frame small-frame">${PH.silhouetteSVG(poseId, { frame: FRAME })}</div>
+        <div class="row"><label class="btn primary grow">📸 Hacer foto<input type="file" accept="image/*" capture="${ph.facing}" data-ph-file hidden></label>
+        <label class="btn ghost grow">🖼️ Galería<input type="file" accept="image/*" data-ph-file hidden></label></div>
+        <button class="btn ghost small" data-a="ph-cam-retry">Reintentar con la cámara</button></section>`
+      : `<div class="ph-frame">
+        <video id="ph-video" class="${ph.facing === 'user' ? 'mirror' : ''}" playsinline muted autoplay></video>
+        ${guide === 'ghost' ? `<img class="ph-ghost" data-photo="${ghost.key}" alt="">` : PH.silhouetteSVG(poseId, { frame: FRAME })}
+        <div id="ph-count" class="ph-count hidden"></div>
+        <button class="ph-flip" data-a="ph-flip" aria-label="Cambiar de cámara">🔄</button>
+      </div>
+      ${ghost ? `<div class="seg">${[['sil', '👤 Silueta'], ['ghost', '🖼️ Foto anterior']].map(([v, l]) => `<button class="${guide === v ? 'on' : ''}" data-a="ph-set" data-k="guide" data-v="${v}">${l}</button>`).join('')}</div>` : ''}
+      <div class="row ph-timer"><span class="small muted">Temporizador</span>${[0, 3, 5, 10].map(s => `<button class="${timer === s ? 'on' : ''}" data-a="ph-timer" data-v="${s}">${s ? `${s} s` : 'No'}</button>`).join('')}</div>
+      <button class="btn primary big" id="ph-shoot" data-a="ph-shoot">📸 ${timer ? `Disparar en ${timer} s` : 'Disparar'}</button>
+      <p class="muted small center">${guide === 'ghost' ? 'Colócate encima de tu foto anterior: misma distancia y misma postura.' : 'Encájate en la silueta: cabeza y pies dentro del contorno.'} ${timer ? `${coachN} cuenta en voz alta.` : ''}</p>`}
+  `);
+}
+
+// Abre el asistente (desde «Realizar seguimiento» o el aviso del coach)
+function startPhotoWizard() {
+  stopCamera();
+  const last = (S.photos || []).slice(-1)[0];
+  ui.ph = {
+    step: 'intro', mode: last?.mode || 'full', parts: last?.mode === 'parts' ? last.shots.map(x => x.pose) : ['arms', 'abs'],
+    facing: 'user', guide: last ? 'ghost' : 'sil', shots: {}, i: 0, queue: [],
+  };
+  go('photo-wizard');
+}
+
+// Inicio: el coach lo pide cuando toca; si no, un acceso discreto
+function photoHomeCard() {
+  const due = PH.photoDue(S);
+  if (due.due) {
+    return `<section class="card ph-due">
+      <div class="row">${mascot('happy', { size: 54, coach: CO.coachId(S) })}<div class="grow"><b>📸 ${due.first ? 'Tus fotos de inicio' : 'Toca seguimiento visual'}</b>
+      <div class="muted small">${due.first ? `${esc(CO.coachName(S))} te guía con siluetas. Unos 3 minutos.` : `Hace ${due.since} días de tus últimas fotos.`}</div></div></div>
+      <div class="row"><button class="btn primary small" data-a="ph-start">Realizar seguimiento</button><button class="btn ghost small" data-a="ph-snooze">Recuérdamelo en 3 días</button></div>
+    </section>`;
+  }
+  const n = (S.photos || []).length;
+  return `<section class="card row between" data-a="go" data-r="photos"><div><b>📸 Seguimiento visual</b><div class="muted small">${n ? `${n} ${n === 1 ? 'seguimiento' : 'seguimientos'} · próximo en ${due.days} ${due.days === 1 ? 'día' : 'días'}` : 'Fotos guiadas para ver tu cambio'}</div></div><span class="chev">›</span></section>`;
+}
+
 // ---------- Router ----------
 
 const VIEWS = {
+  photos: vPhotos, 'photo-wizard': vPhotoWizard,
   mygym: vMygym, 'mygym-w': vMygymWorkout, 'mygym-go': vMygymGo,
   home: vHome, checkin: vCheckin, preview: vPreview, run: vRun, summary: vSummary, program: vProgram, progress: vProgram, ex: vExercise, history: vHistory,
   workout: vWorkout, medals: vMedals, profile: vProfile, test: vTest, 'test-result': vTestResult, mobility: vMobility,
@@ -1718,6 +2011,8 @@ function render() {
   }
   if (name !== 'run' && name !== 'routine') keepAwake(false);
   if (name === 'analyze') setupOverlay();
+  if (name === 'photo-wizard' && ui.ph?.step === 'shot' && !ui.ph.camErr) attachCamera(); else stopCamera();
+  PDB.hydrate($app);
   updateFab();
   if (name === 'tech') document.getElementById('tech-other')?.addEventListener('change', e => { if (e.target.value) go('analyze/' + e.target.value); });
   window.scrollTo(0, 0);
@@ -2033,9 +2328,86 @@ const actions = {
     toast(`⚖️ Peso registrado: <b>${v} kg</b>`); announce(fresh);
   },
   export: () => exportData(S),
+  // Seguimiento visual
+  'ph-start': () => startPhotoWizard(),
+  'ph-snooze': () => {
+    S.settings.photoSnooze = new Date(Date.now() + 3 * 864e5).toISOString();
+    persist(); rerender();
+    toast(`📸 Vale, ${esc(CO.coachName(S))} te lo recuerda en 3 días.`);
+  },
+  'ph-set': el => {
+    const { k, v } = el.dataset;
+    if (!ui.ph || !['mode', 'facing', 'guide', 'showSil'].includes(k)) return;
+    ui.ph[k] = v;
+    if (k === 'facing') ui.ph.camErr = null;
+    rerender();
+  },
+  'ph-part': el => {
+    const p = el.dataset.v, ph = ui.ph;
+    ph.parts = ph.parts.includes(p) ? ph.parts.filter(x => x !== p) : PH.PART_POSES.filter(x => x === p || ph.parts.includes(x));
+    rerender();
+  },
+  'ph-begin': () => {
+    const ph = ui.ph;
+    ph.queue = ph.mode === 'parts' ? [...ph.parts] : [...PH.FULL_POSES];
+    if (!ph.queue.length) return;
+    Object.assign(ph, { i: 0, shots: {}, step: 'shot', camErr: null });
+    T.say(PH.POSES[ph.queue[0]].steps.join(' '), voiceOn());
+    rerender();
+  },
+  'ph-timer': el => { if (cam.timer) return; ui.ph.timer = +el.dataset.v; rerender(); },
+  'ph-flip': () => { if (cam.timer) return; ui.ph.facing = ui.ph.facing === 'user' ? 'environment' : 'user'; rerender(); },
+  'ph-shoot': () => startCountdown(),
+  'ph-cancel': () => { clearInterval(cam.timer); cam.timer = null; speechSynthesis?.cancel(); rerender(); },
+  'ph-cam-retry': () => { ui.ph.camErr = null; rerender(); },
+  'ph-retake': () => {
+    const ph = ui.ph;
+    if (ph.pending) URL.revokeObjectURL(ph.pending.url);
+    Object.assign(ph, { pending: null, step: 'shot', saveErr: null });
+    rerender();
+  },
+  'ph-accept': () => {
+    const ph = ui.ph;
+    if (!ph?.pending || ph.saving) return;
+    ph.shots[ph.queue[ph.i]] = ph.pending.blob;
+    if (ph.i + 1 < ph.queue.length) {
+      URL.revokeObjectURL(ph.pending.url);
+      Object.assign(ph, { pending: null, i: ph.i + 1, step: 'shot' });
+      T.say(`Siguiente: ${PH.POSES[ph.queue[ph.i]].name}. ${PH.POSES[ph.queue[ph.i]].steps.join(' ')}`, voiceOn());
+      rerender();
+    } else savePhotoSession();
+  },
+  'ph-exit': () => {
+    const ph = ui.ph;
+    if (ph?.step !== 'intro' && Object.keys(ph?.shots || {}).length + (ph?.pending ? 1 : 0) > 0 && ui.confirm !== 'ph-exit') {
+      ui.confirm = 'ph-exit'; toast('Si sales ahora se pierden las fotos de este seguimiento. Toca ‹ otra vez para salir.'); return;
+    }
+    ui.confirm = null; stopCamera();
+    if (ph?.pending) URL.revokeObjectURL(ph.pending.url);
+    ui.ph = null;
+    go((S.photos || []).length ? 'photos' : 'home');
+  },
+  'ph-finish': el => { ui.ph = null; go(el.dataset.r); },
+  'ph-every': el => { S.settings.photoEvery = +el.dataset.v; persist(); rerender(); },
+  'ph-cmp': el => { ui.phCmp = { pose: el.dataset.v }; rerender(); },
+  'ph-big': el => { ui.phBig = el.dataset.k || null; rerender(); },
+  'ph-del': el => {
+    const id = el.dataset.id;
+    if (ui.confirm !== 'ph-' + id) { ui.confirm = 'ph-' + id; rerender(); return; }
+    ui.confirm = null;
+    const s = (S.photos || []).find(x => x.id === id);
+    if (!s) return;
+    const keys = s.shots.map(x => x.key);
+    S.photos = S.photos.filter(x => x.id !== id);
+    persist();
+    PDB.deletePhotos(keys).then(() => PDB.forgetURLs(keys)).catch(() => { /* ya no está */ });
+    rerender();
+  },
   reset: () => {
     if (ui.confirm !== 'reset') { ui.confirm = 'reset'; rerender(); return; }
-    S = defaultState(); ui.confirm = null; ui.ob = null; persist(); go('home');
+    S = defaultState(); ui.confirm = null; ui.ob = null; ui.ph = null; persist();
+    PDB.clearPhotos().catch(() => { /* sin fotos */ });
+    go('home');
   },
   'test-save': () => {
     readTestInputs();
@@ -2107,6 +2479,10 @@ $app.addEventListener('change', async e => {
     if (ui.an.videoUrl) URL.revokeObjectURL(ui.an.videoUrl);
     ui.an = { exId: ui.an.exId, status: 'idle', videoUrl: URL.createObjectURL(t.files[0]) };
     rerender();
+  } else if (t.dataset.phFile != null && t.files?.[0]) {
+    photoFromFile(t.files[0]);
+  } else if (t.dataset.phCmp) {
+    ui.phCmp = { ...ui.phCmp, [t.dataset.phCmp]: t.value }; rerender();
   } else if (t.dataset.eq) {
     S.profile.equip[t.dataset.eq] = t.checked; persist();
   } else if (t.dataset.mgFirst !== undefined) {
@@ -2130,6 +2506,12 @@ $app.addEventListener('change', async e => {
       persist(); go('home');
     } catch (err) { alert('No se pudo importar: ' + err.message); }
   }
+});
+
+// Comparador antes/después: deslizar sin repintar
+$app.addEventListener('input', e => {
+  if (e.target.dataset.phSlide == null) return;
+  e.target.closest('.ph-cmp')?.style.setProperty('--x', `${e.target.value}%`);
 });
 
 async function enableReminders() {

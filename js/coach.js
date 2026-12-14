@@ -5,6 +5,7 @@ import {
 } from './data.js';
 import { sessionTracks, checkStage, stageInfo, stalledGoals } from './program.js';
 import { sectionSteps, externalLoad, FEELING_LABEL } from './mygym-map.js';
+import { photoDue } from './photos.js';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const dayKey = (d = new Date()) => {
@@ -675,6 +676,8 @@ export function coachMessage(state) {
     extra.push(fill(MSG.lowWeek, { done: doneWeek, target, weekday: WEEKDAYS_LONG[dow] }));
   }
   if (testDue(state).due && state.tests.length) extra.push(MSG.testDue);
+  const ph = photoDue(state);
+  if (ph.due) extra.push(ph.first ? MSG.photoFirst : fill(MSG.photoDue, { days: ph.since }));
   if (h.skippedRecent >= 3) extra.push(MSG.skipping);
   const strugg = Object.keys(state.struggle).find(t => state.struggle[t] >= 3);
   if (strugg) extra.push(fill(MSG.struggle, { track: TRACKS[strugg].name.toLowerCase() }));

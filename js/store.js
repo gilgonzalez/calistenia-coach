@@ -12,6 +12,7 @@ export const defaultState = () => ({
   tests: [],
   body: [],
   analyses: [],
+  photos: [],     // seguimiento visual: { id, date, mode, shots: [{ pose, key }], weight }; las imágenes en IndexedDB
   xp: 0,
   achievements: {},
   active: null,
