@@ -2,6 +2,7 @@
 import { TRACKS, GOALS, TIPS } from './data.js';
 import { training, dayKey, daysBetween, exerciseFor, weekStreak } from './coach.js';
 import { naturalize, splitSpeech, voiceScore, isMale, bestVoice } from './speech.js';
+import * as NV from './neural-voice.js';
 
 const weekStart = d => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return dayKey(x); };
 
@@ -108,16 +109,33 @@ export const onVoices = fn => voiceListeners.add(fn);
 if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = () => { voice = null; pickVoice(); voiceListeners.forEach(f => f()); };
 
 let talkId = 0;
+const talkingFor = id => on => typeof document !== 'undefined' && id === talkId && document.body.classList.toggle('bruno-talking', on);
+
+// ¿Hablamos con la voz natural descargada del entrenador?
+export const neuralActive = () => !!(prefs.neuralOn && prefs.neural && NV.ready(prefs.neural.model));
+
 export function say(text, enabled = true) {
-  if (!enabled || typeof speechSynthesis === 'undefined' || !text) return;
+  if (!enabled || !text) return;
   const parts = splitSpeech(naturalize(text));
   if (!parts.length) return;
+  const id = ++talkId;
+  const talking = talkingFor(id);
+  if (neuralActive()) {
+    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+    NV.speak(parts, { ...prefs.neural, speed: (prefs.neural.speed || 1) * (prefs.speed || 1) }, { onstart: () => talking(true), onend: () => talking(false) })
+      .catch(err => { if (id === talkId) systemSay(parts.slice(err.from || 0), id); }); // si falla, sigue la voz del sistema
+    return;
+  }
+  NV.stop();
+  systemSay(parts, id);
+}
+
+function systemSay(parts, id) {
+  if (typeof speechSynthesis === 'undefined' || !parts.length) return;
+  const talking = talkingFor(id);
   try {
     speechSynthesis.cancel();
-    const id = ++talkId;
     const v = pickVoice();
-    // Bruno mueve la boca mientras habla
-    const talking = on => typeof document !== 'undefined' && id === talkId && document.body.classList.toggle('bruno-talking', on);
     parts.forEach((p, i) => {
       const u = new SpeechSynthesisUtterance(p);
       u.lang = v?.lang || 'es-ES';
@@ -131,4 +149,12 @@ export function say(text, enabled = true) {
       speechSynthesis.speak(u);
     });
   } catch { /* sin voz */ }
+}
+
+// Callar al entrenador (voz natural y del sistema)
+export function hush() {
+  talkId++;
+  NV.stop();
+  if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+  if (typeof document !== 'undefined') document.body.classList.remove('bruno-talking');
 }

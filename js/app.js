@@ -18,6 +18,7 @@ import * as MG from './mygym.js';
 import * as MGM from './mygym-map.js';
 import * as PH from './photos.js';
 import * as PDB from './photo-db.js';
+import * as NV from './neural-voice.js';
 
 let S = load();
 const ui = { ck: null, summary: null, testResult: null, test: {}, ob: null, cur: null, curKey: null, beeped: false, confirm: null, routine: null, an: null, editing: null, spoken: null, chatBusy: false, rec: null };
@@ -49,7 +50,7 @@ const lastAnalysis = exId => [...(S.analyses || [])].reverse().find(a => a.exId 
 const voiceOn = () => S.settings.voice !== false;
 // Voz v3: cada mascota tiene su voz (género, acento, tono y velocidad); el usuario solo ajusta la velocidad.
 // (la migración de ajustes vive en store.js y también se aplica al importar copias)
-const applyVoice = () => { const v = CO.coachVoice(S); T.configureVoice({ ...v, speed: S.settings.voiceSpeed || 1 }); };
+const applyVoice = () => { const v = CO.coachVoice(S); T.configureVoice({ ...v, speed: S.settings.voiceSpeed || 1, neuralOn: S.settings.neural === true }); };
 applyVoice();
 // Habla una sola vez por clave (evita repetir en cada re-render)
 function speak(key, text) {
@@ -812,6 +813,31 @@ function vMedals() {
 
 // ---------- Perfil ----------
 
+// Voz natural (neuronal) del entrenador actual: descargar, activar o borrar
+function neuralCard() {
+  if (!NV.supported()) return '';
+  const cv = CO.coachVoice(S).neural;
+  const m = cv && NV.MODELS[cv.model];
+  if (!m) return '';
+  const st = NV.statusOf(m.id), d = NV.download();
+  const name = esc(CO.coachName(S));
+  if (st === 'downloading' && d) {
+    return `<div class="nv"><b>🎙️ Descargando la voz natural de ${name}…</b>
+      <div class="bar"><i id="nv-bar" style="width:${Math.round(d.pct * 100)}%"></i></div>
+      <p class="small muted" id="nv-txt">${d.mb} de ~${d.totalMb} MB · puedes seguir usando la app</p></div>`;
+  }
+  if (st !== 'ready') {
+    const engine = Object.keys(NV.MODELS).some(NV.ready) ? 0 : 30; // el motor se descarga solo la primera vez
+    return `<div class="nv"><b>🎙️ Voz natural para ${name}</b>
+      <p class="small muted">Una voz neuronal en español (${esc(m.label)}) mucho más humana que la del sistema. Se descarga una vez (~${NV.mb(m.id) + engine} MB, mejor con wifi) y después funciona sin internet: se genera en tu móvil.</p>
+      ${d?.err && d.model === m.id ? `<p class="small warn-txt">No se pudo descargar: ${esc(d.err)}</p>` : ''}
+      <button class="btn primary small" data-a="nv-install">⬇️ Descargar voz natural</button></div>`;
+  }
+  return `<div class="nv"><label class="toggle"><input type="checkbox" data-a-change="neural" ${S.settings.neural === true ? 'checked' : ''}><span>🎙️ Voz natural de ${name}<br><span class="small muted">${esc(m.label)} · se genera en tu móvil, sin internet</span></span></label>
+    <p class="small muted">Voz: ${esc(m.credit)} · ${esc(m.license)}. Motor Piper (MIT).</p>
+    <button class="btn ghost small" data-a="nv-remove">${ui.confirm === 'nv' ? '¿Seguro? Toca otra vez' : 'Borrar voces descargadas'}</button></div>`;
+}
+
 function vProfile() {
   const p = S.profile;
   const lastW = S.body[S.body.length - 1];
@@ -855,16 +881,17 @@ function vProfile() {
     </section>
     <section class="card">
       <b>📣 ${CH.coachName(S)} · voz, memoria e IA</b>
+      ${neuralCard()}
       ${(() => {
         const vs = T.spanishVoices();
         if (!vs.length) return '<p class="small muted">Tu navegador no tiene voces en español instaladas. En el móvil, búscalas en Ajustes › Accesibilidad › Contenido leído (iPhone) o Ajustes › Texto a voz (Android).</p>';
         const cur = T.recommendedVoice();
         const sp = S.settings.voiceSpeed || 1;
-        return `<p class="small muted">${CH.coachName(S)} tiene su propia voz, a juego con su carácter.${cur ? ` En este dispositivo suena con «${esc(cur.name.replace(/^Microsoft |^Google /, '').replace(/ - .*$/, ''))}».` : ''}</p>
+        return `<p class="small muted">${CH.coachName(S)} tiene su propia voz, a juego con su carácter.${T.neuralActive() ? ' Ahora suena con su voz natural.' : cur ? ` En este dispositivo suena con «${esc(cur.name.replace(/^Microsoft |^Google /, '').replace(/ - .*$/, ''))}».` : ''}</p>
           <label class="field">Velocidad: <span id="speed-val">${sp < 0.95 ? 'más lenta' : sp > 1.05 ? 'más rápida' : 'la suya'}</span>
             <input type="range" min="0.75" max="1.3" step="0.05" value="${sp}" data-a-change="voice-speed"></label>
           <div class="row"><button class="btn ghost small" data-a="voice-test">🔊 Probar la voz</button></div>
-          ${T.isNaturalVoice(cur) ? '' : `<p class="small muted">Tu dispositivo no tiene voces naturales en español, por eso suena algo robótica. Para mejorarla: en iPhone, Ajustes › Accesibilidad › Contenido leído › Voces › Español › descarga «Jorge (mejorada)». En Android, Ajustes › Texto a voz › Servicios de voz de Google › instala la voz de alta calidad en español. En ordenador, Microsoft Edge trae voces naturales («Alvaro Online (Natural)»).</p>`}`;
+          ${T.isNaturalVoice(cur) || T.neuralActive() || NV.supported() ? '' : `<p class="small muted">Tu dispositivo no tiene voces naturales en español, por eso suena algo robótica. Para mejorarla: en iPhone, Ajustes › Accesibilidad › Contenido leído › Voces › Español › descarga «Jorge (mejorada)». En Android, Ajustes › Texto a voz › Servicios de voz de Google › instala la voz de alta calidad en español. En ordenador, Microsoft Edge trae voces naturales («Alvaro Online (Natural)»).</p>`}`;
       })()}
       ${(() => {
         const info = CH.llmInfo();
@@ -1282,7 +1309,7 @@ function openBruno() {
 }
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 
-function closeBruno() { bz.open = false; speechSynthesis?.cancel(); ui.rec?.stop(); renderBruno(); }
+function closeBruno() { bz.open = false; T.hush(); ui.rec?.stop(); renderBruno(); }
 
 function llmCard() {
   const info = CH.llmInfo();
@@ -1512,7 +1539,7 @@ function toggleMic() {
   };
   rec.onend = rec.onerror = () => { ui.rec = null; renderBruno(); };
   ui.rec = rec;
-  speechSynthesis?.cancel();
+  T.hush();
   rec.start();
   renderBruno();
 }
@@ -2050,6 +2077,7 @@ const actions = {
     const c = CO.COACHES[id];
     bzPush({ role: 'bruno', mood: 'proud', text: `¡Hola, ${S.profile.name}! ${c.intro} A partir de ahora te entreno yo.` });
     persist(); applyVoice(); updateFab();
+    if (S.settings.neural) NV.warmUp(c.voice.neural?.model);
     toast(`${c.emoji} Ahora te entrena ${c.name}.`);
     rerender();
   },
@@ -2201,7 +2229,27 @@ const actions = {
   'r-exit': () => { ui.routine = null; go('home'); },
   'an-run': () => runAnalysis(),
   'bz-open': () => openBruno(),
-  'voice-test': () => T.say(`${CO.coachHi(S)} ${CO.coachOf(S).push}`, true),
+  'voice-test': () => { NV.unlock(); T.say(`${CO.coachHi(S)} ${CO.coachOf(S).push}`, true); },
+  'nv-install': async () => {
+    const id = CO.coachVoice(S).neural?.model;
+    if (!id) return;
+    NV.unlock();
+    try {
+      await NV.install(id);
+      S.settings.neural = true; persist(); applyVoice();
+      toast(`🎙️ Voz natural de ${esc(CO.coachName(S))} lista.`);
+      T.say(`${CO.coachHi(S)} ${CO.coachOf(S).push}`, true);
+    } catch { /* el error se muestra en la tarjeta */ }
+    if (location.hash.startsWith('#/profile')) rerender();
+  },
+  'nv-remove': async () => {
+    if (ui.confirm !== 'nv') { ui.confirm = 'nv'; rerender(); return; }
+    ui.confirm = null;
+    await NV.removeAll();
+    S.settings.neural = false; persist(); applyVoice();
+    toast('Voces naturales borradas. Vuelve la voz del sistema.');
+    rerender();
+  },
   'bz-close': () => closeBruno(),
   'bz-view': el => { bz.view = el.dataset.v; renderBruno(); },
   'bz-ctx': el => ctxAnswer(el.dataset.k, el.dataset.v),
@@ -2226,7 +2274,7 @@ const actions = {
     rerender();
   },
   'review-ok': () => { S.lastReview = T.weeklyReview(S)?.week; persist(); rerender(); },
-  'voice-toggle': () => { S.settings.voice = !voiceOn(); persist(); if (voiceOn()) T.say('Voz activada'); else speechSynthesis?.cancel(); if (bz.open) renderBruno(); else rerender(); },
+  'voice-toggle': () => { S.settings.voice = !voiceOn(); persist(); if (voiceOn()) T.say('Voz activada'); else T.hush(); if (bz.open) renderBruno(); else rerender(); },
   'edit-set': el => { const a = S.active; const st = C.buildSteps(a.session)[a.step]; ui.editing = +el.dataset.i; ui.cur = a.session.blocks[st.b].logs[ui.editing]; rerender(); },
   'save-edit': () => { const a = S.active; const st = C.buildSteps(a.session)[a.step]; a.session.blocks[st.b].logs[ui.editing] = ui.cur; ui.editing = null; ui.curKey = null; persist(); rerender(); },
   'cancel-edit': () => { ui.editing = null; ui.curKey = null; rerender(); },
@@ -2358,7 +2406,7 @@ const actions = {
   'ph-timer': el => { if (cam.timer) return; ui.ph.timer = +el.dataset.v; rerender(); },
   'ph-flip': () => { if (cam.timer) return; ui.ph.facing = ui.ph.facing === 'user' ? 'environment' : 'user'; rerender(); },
   'ph-shoot': () => startCountdown(),
-  'ph-cancel': () => { clearInterval(cam.timer); cam.timer = null; speechSynthesis?.cancel(); rerender(); },
+  'ph-cancel': () => { clearInterval(cam.timer); cam.timer = null; T.hush(); rerender(); },
   'ph-cam-retry': () => { ui.ph.camErr = null; rerender(); },
   'ph-retake': () => {
     const ph = ui.ph;
@@ -2493,6 +2541,10 @@ $app.addEventListener('change', async e => {
       if (!ok) { t.checked = false; return; }
     }
     S.settings.reminders = t.checked; persist();
+  } else if (t.dataset.aChange === 'neural') {
+    S.settings.neural = t.checked; persist(); applyVoice();
+    if (t.checked) { NV.unlock(); NV.warmUp(CO.coachVoice(S).neural?.model); T.say(CO.coachOf(S).push, true); }
+    rerender();
   } else if (t.dataset.aChange === 'voice') {
     S.settings.voice = t.checked; persist();
     if (t.checked) T.say('Voz activada');
@@ -2589,6 +2641,14 @@ T.onVoices(() => { if (location.hash.startsWith('#/profile')) rerender(); });
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(err => console.warn('SW', err));
 }
+// Voz natural: el audio web solo suena tras un toque; comprobar qué voces hay y precargar la del entrenador
+document.addEventListener('pointerdown', () => NV.unlock(), { passive: true });
+NV.onChange(() => {
+  if (!location.hash.startsWith('#/profile')) return;
+  const d = NV.download(), bar = document.getElementById('nv-bar');
+  if (d && !d.err && bar) { bar.style.width = `${Math.round(d.pct * 100)}%`; const t = document.getElementById('nv-txt'); if (t) t.textContent = `${d.mb} de ~${d.totalMb} MB · puedes seguir usando la app`; } else rerender();
+});
+NV.refresh().then(() => { applyVoice(); if (S.settings.neural) NV.warmUp(CO.coachVoice(S).neural?.model); });
 // Mantener el resumen para el service worker al día
 if (S.profile) persist();
 // MyGym: sincronizar al abrir y al recuperar la conexión
