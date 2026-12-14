@@ -42,7 +42,7 @@ export async function photoURL(key) {
   return u;
 }
 export function forgetURLs(keys) {
-  for (const k of keys) { const u = urls.get(k); if (u) { URL.revokeObjectURL(u); urls.delete(k); } }
+  for (const k of keys || [...urls.keys()]) { const u = urls.get(k); if (u) { URL.revokeObjectURL(u); urls.delete(k); } }
 }
 
 // Rellena los <img data-photo="clave"> de un contenedor

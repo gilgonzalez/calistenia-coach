@@ -926,7 +926,7 @@ function vProfile() {
       <p class="muted small">Todo se guarda solo en este dispositivo. Haz copias de seguridad de vez en cuando. Las fotos del seguimiento visual no van en la copia (pesan demasiado): se quedan en el móvil.</p>
       <div class="row"><button class="btn ghost" data-a="export">Exportar</button><label class="btn ghost">Importar<input type="file" accept="application/json" id="import" hidden></label></div>
       <button class="btn danger small" data-a="progress-reset-ask">Reiniciar progreso (ejercicios y rutinas a 0)</button>
-      ${ui.confirm === 'progress-reset' ? dialog('¿Reiniciar tu progreso?', 'Se borran tus entrenos, niveles, evaluaciones, XP y logros. Se conservan tu perfil, tus ajustes y la conexión con MyGym. No se puede deshacer (salvo que tengas una copia exportada).', 'Cancelar', 'Reiniciar', 'progress-reset') : ''}
+      ${ui.confirm === 'progress-reset' ? dialog('¿Reiniciar tu progreso?', 'Se borran tus entrenos, niveles, evaluaciones, XP, logros y fotos de seguimiento. Se conservan tu perfil, tus ajustes y la conexión con MyGym. No se puede deshacer (salvo que tengas una copia exportada).', 'Cancelar', 'Reiniciar', 'progress-reset') : ''}
       <button class="btn danger small" data-a="reset">${ui.confirm === 'reset' ? '¿Seguro? Toca otra vez para borrar todo' : 'Borrar todos los datos'}</button>
     </section>
   `, 'profile');
@@ -2158,7 +2158,8 @@ const actions = {
     ui.confirm = null;
     const d = defaultState();
     const wasProgram = !!S.program?.active;
-    for (const k of ['levels', 'progress', 'struggle', 'levelUps', 'workouts', 'tests', 'analyses', 'xp', 'achievements', 'active', 'lastTemplate', 'program']) S[k] = d[k];
+    for (const k of ['levels', 'progress', 'struggle', 'levelUps', 'workouts', 'tests', 'analyses', 'xp', 'achievements', 'active', 'lastTemplate', 'program', 'photos']) S[k] = d[k];
+    PDB.forgetURLs(); PDB.clearPhotos().catch(() => { /* sin fotos */ }); // también las fotos del seguimiento visual
     if (wasProgram) PG.startProgram(S); // el programa vuelve a empezar desde la etapa 1
     if (S.mygym) { S.mygym.planned = {}; S.mygym.resetAt = new Date().toISOString(); } // no volver a traer entrenos de antes
     persist();
