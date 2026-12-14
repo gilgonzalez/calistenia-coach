@@ -323,6 +323,27 @@ export function journey(state) {
   return { days, bits, ups, workouts: C.training(state).length };
 }
 
+// ---------- Memoria escrita por la IA (Claude) ----------
+export const MEMORY_CATS = ['pain', 'pref', 'motivation', 'life', 'schedule', 'diet', 'sleep', 'progress', 'note'];
+// Guarda (o actualiza) un recuerdo. Las molestias usan la zona como clave para que el motor de sesiones las respete.
+export function remember(state, { cat, text, zone, key }) {
+  const c = MEMORY_CATS.includes(cat) ? cat : 'note';
+  const z = c === 'pain' && ZONE_NAMES[zone] ? zone : null;
+  const k = z || key || `ai:${norm(text).split(' ').slice(0, 6).join('-')}`;
+  const f = upsert(state, { cat: c, key: k, text: String(text).slice(0, 240), active: true, last: today(), by: 'ai' });
+  if (z) addFollowup(state, z);
+  return f;
+}
+export function forgetFact(state, id) {
+  const m = mem(state);
+  const before = m.facts.length;
+  m.facts = m.facts.filter(f => f.id !== id);
+  return m.facts.length < before;
+}
+// Memoria con identificadores, para que la IA pueda actualizar u olvidar recuerdos concretos
+export const memoryList = state => facts(state).filter(f => f.active !== false && f.key !== 'none')
+  .map(f => `- [${f.id}] (${f.cat}) ${f.text}${f.count > 1 ? ` (${f.count} veces)` : ''} · ${String(f.updated || f.date).slice(0, 10)}`).join('\n');
+
 // Resumen de memoria para la IA
 export function memorySummary(state) {
   const fs = facts(state).filter(f => f.active !== false && f.key !== 'none').map(f => `- ${f.text}${f.count > 1 ? ` (${f.count} veces)` : ''}`);

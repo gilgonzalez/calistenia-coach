@@ -19,6 +19,7 @@ import * as MGM from './mygym-map.js';
 import * as PH from './photos.js';
 import * as PDB from './photo-db.js';
 import * as NV from './neural-voice.js';
+import * as BR from './brain.js';
 
 let S = load();
 const ui = { ck: null, summary: null, testResult: null, test: {}, ob: null, cur: null, curKey: null, beeped: false, confirm: null, routine: null, an: null, editing: null, spoken: null, chatBusy: false, rec: null };
@@ -558,6 +559,15 @@ function finish() {
   keepAwake(false);
   go('summary');
   mgSync({ quiet: true }); // sube el entreno a MyGym (si no hay red, se reintentará luego)
+  // El coach reflexiona sobre el entreno y guarda lo que aprende de ti
+  const w = C.training(S).slice(-1)[0];
+  if (w && BR.enabled(S)) {
+    BR.reflectOnWorkout(S, w).then(learned => {
+      if (!learned.length) return;
+      persist();
+      toast(`🧠 ${esc(CO.coachName(S))} ha aprendido algo de este entreno: ${esc(learned[0])}`);
+    }).catch(e => console.warn('Reflexión', e));
+  }
 }
 
 // ---------- Resumen ----------
@@ -893,7 +903,9 @@ function vProfile() {
           <div class="row"><button class="btn ghost small" data-a="voice-test">🔊 Probar la voz</button></div>
           ${T.isNaturalVoice(cur) || T.neuralActive() || NV.supported() ? '' : `<p class="small muted">Tu dispositivo no tiene voces naturales en español, por eso suena algo robótica. Para mejorarla: en iPhone, Ajustes › Accesibilidad › Contenido leído › Voces › Español › descarga «Jorge (mejorada)». En Android, Ajustes › Texto a voz › Servicios de voz de Google › instala la voz de alta calidad en español. En ordenador, Microsoft Edge trae voces naturales («Alvaro Online (Natural)»).</p>`}`;
       })()}
-      ${(() => {
+      <b>🧠 Cerebro</b>
+      ${brainSetup()}
+      ${BR.getKey() ? '' : (() => {
         const info = CH.llmInfo();
         const model = CH.MODELS.find(m => m.id === S.settings.llm);
         if (info.state === 'unsupported') return `<p class="small muted">Este navegador no soporta IA local (WebGPU). ${CH.coachName(S)} responde con su motor de entrenador.</p>`;
@@ -1311,7 +1323,29 @@ const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 
 function closeBruno() { bz.open = false; T.hush(); ui.rec?.stop(); renderBruno(); }
 
+// Configuración del cerebro con Claude (chat y perfil)
+function brainSetup() {
+  const name = esc(CO.coachName(S));
+  if (BR.getKey()) {
+    return `<div class="brain-on"><p class="small">🧠 ${name} piensa con <b>Claude</b>: conversa de verdad, recuerda lo que le cuentas y aprende de cada entreno.</p>
+      <label class="field">Modelo<select data-a-change="br-model">${BR.BRAIN_MODELS.map(m => `<option value="${m.id}" ${BR.modelOf(S) === m.id ? 'selected' : ''}>${m.label} · ${esc(m.desc)}</option>`).join('')}</select></label>
+      <div class="row"><button class="btn ghost small" data-a="br-test">Probar conexión</button><button class="btn ghost small" data-a="br-off">${ui.confirm === 'br' ? '¿Seguro? Toca otra vez' : 'Desconectar'}</button></div>
+      <p class="small muted" id="br-msg"></p></div>`;
+  }
+  return `<div class="brain-setup">
+    <p class="small">Conecta a ${name} con <b>Claude</b> para que converse de verdad, recuerde lo que le cuentas, aprenda de tus entrenos y pueda ajustar tu plan.</p>
+    <p class="small muted">Necesitas una clave de API de Anthropic: créala en console.anthropic.com › API Keys (se paga por uso; con Haiku, céntimos al mes). La clave se guarda solo en este móvil. Para responderte, tus mensajes y un resumen de tus datos de entreno se envían a Anthropic.</p>
+    <input id="br-key" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false">
+    <label class="field">Modelo<select id="br-model">${BR.BRAIN_MODELS.map(m => `<option value="${m.id}" ${BR.modelOf(S) === m.id ? 'selected' : ''}>${m.label} · ${esc(m.desc)}</option>`).join('')}</select></label>
+    <button class="btn primary small" data-a="br-save">Conectar</button>
+    <p class="small muted" id="br-msg"></p></div>`;
+}
+
 function llmCard() {
+  if (BR.getKey()) return '';
+  if (!S.settings.llm || CH.llmInfo().state === 'idle') {
+    return `<details class="card llm" open><summary>🧠 Dame un cerebro de verdad</summary>${brainSetup()}</details>`;
+  }
   const info = CH.llmInfo();
   if (info.state === 'ready') return '';
   if (info.state === 'unsupported') return '';
@@ -1332,6 +1366,7 @@ function chatMsg(m, i) {
     ${m.learned?.length ? `<div class="learned">🧠 Me lo apunto: ${esc(m.learned.join('; '))}</div>` : ''}
     ${m.err ? `<div class="small muted">Detalle: ${esc(m.err)}</div>` : ''}
     ${m.quick && !m.answered ? `<div class="quick">${m.quick.options.map(o => `<button data-a="bz-quick" data-i="${i}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>` : ''}
+    ${(m.actions || []).map(x => `<button class="btn primary small" data-a="bz-go" data-r="${x.go}">${esc(x.label)}</button>`).join('')}
     ${m.action ? (m.action.go ? `<button class="btn primary small" data-a="bz-go" data-r="${m.action.go}">${esc(m.action.label)}</button>` : `<button class="btn primary small" data-a="${m.action.a}">${esc(m.action.label)}</button>`) : ''}
     ${m.link ? `<a class="yt" href="${m.link.href}" target="_blank" rel="noopener">${esc(m.link.label)}</a>` : ''}
     ${!m.pending ? `<button class="say-btn" data-a="chat-say" data-i="${i}" aria-label="Escuchar">🔊</button>` : ''}
@@ -1430,6 +1465,24 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 function sendChat(text) {
   text = text.trim();
   if (!text || ui.chatBusy) return;
+  if (BR.enabled(S)) {
+    brunoReply(async () => {
+      const hist = S.chat.filter(m => !m.pending).slice(-24);
+      const show = partial => { const el = document.getElementById('msg-pending'); if (el) { el.innerHTML = `<span class="msg-text">${esc(partial)}</span>`; scrollChat(); } };
+      try {
+        const r = await BR.reply(S, hist, { onText: show, onChange: persist });
+        return { text: r.text || 'Te escucho. Cuéntame un poco más.', mood: CH.moodOf(r.text), actions: r.actions, learned: r.learned };
+      } catch (e) {
+        console.error(e);
+        const d = BR.describeError(e);
+        // Sin conexión: respondo de memoria si puedo
+        const rule = d.kind === 'net' ? CH.ruleReply(S, text) : null;
+        if (rule) return { ...rule, err: 'Sin conexión con Claude: te respondo de memoria.' };
+        return { text: d.text, mood: 'worried', err: String(e?.message || e).slice(0, 160) };
+      }
+    }, text);
+    return;
+  }
   const learned = M.learnFromMessage(S, text);
   brunoReply(async reply => {
     const rule = CH.ruleReply(S, text);
@@ -2230,6 +2283,38 @@ const actions = {
   'an-run': () => runAnalysis(),
   'bz-open': () => openBruno(),
   'voice-test': () => { NV.unlock(); T.say(`${CO.coachHi(S)} ${CO.coachOf(S).push}`, true); },
+  'br-save': async el => {
+    const key = document.getElementById('br-key')?.value.trim() || '';
+    const model = document.getElementById('br-model')?.value;
+    const msg = document.getElementById('br-msg');
+    if (!key) { if (msg) msg.textContent = 'Pega tu clave de API.'; return; }
+    if (model) { S.settings.brainModel = model; persist(); }
+    BR.setKey(key);
+    el.disabled = true; el.textContent = 'Comprobando…';
+    try {
+      await BR.testKey(S);
+      toast(`🧠 ${esc(CO.coachName(S))} ya piensa con Claude.`);
+      bzPush({ role: 'bruno', mood: 'proud', text: `Ahora sí, ${S.profile.name}: ya puedo hablar contigo de verdad y acordarme de lo que me cuentes. Pregúntame lo que quieras.` });
+      persist();
+    } catch (e) {
+      const d = BR.describeError(e);
+      if (d.kind === 'auth') BR.setKey('');
+      toast(`⚠️ ${esc(d.text)}`);
+    }
+    if (bz.open) renderBruno(); else rerender();
+  },
+  'br-test': async el => {
+    const msg = document.getElementById('br-msg');
+    el.disabled = true;
+    try { await BR.testKey(S); if (msg) msg.textContent = '✅ Conexión correcta.'; } catch (e) { if (msg) msg.textContent = `⚠️ ${BR.describeError(e).text}`; }
+    el.disabled = false;
+  },
+  'br-off': () => {
+    if (ui.confirm !== 'br') { ui.confirm = 'br'; if (bz.open) renderBruno(); else rerender(); return; }
+    ui.confirm = null; BR.setKey('');
+    toast('Claude desconectado. Vuelvo a responder con lo que sé de memoria.');
+    if (bz.open) renderBruno(); else rerender();
+  },
   'nv-install': async () => {
     const id = CO.coachVoice(S).neural?.model;
     if (!id) return;
@@ -2541,6 +2626,8 @@ $app.addEventListener('change', async e => {
       if (!ok) { t.checked = false; return; }
     }
     S.settings.reminders = t.checked; persist();
+  } else if (t.dataset.aChange === 'br-model') {
+    S.settings.brainModel = t.value; persist();
   } else if (t.dataset.aChange === 'neural') {
     S.settings.neural = t.checked; persist(); applyVoice();
     if (t.checked) { NV.unlock(); NV.warmUp(CO.coachVoice(S).neural?.model); T.say(CO.coachOf(S).push, true); }

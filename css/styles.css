@@ -654,3 +654,7 @@ img.missing { visibility: hidden; }
 .nv { margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg2); }
 .nv .bar { margin: 8px 0 4px; }
 .nv .toggle { margin-top: 0; }
+
+/* Cerebro con Claude */
+.brain-setup input, .brain-on select { margin: 6px 0; }
+.brain-setup .field, .brain-on .field { margin-top: 4px; }
