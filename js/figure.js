@@ -159,6 +159,44 @@ function bodyBack(p) {
     + `<path class="f-hair" d="M${X(-1, 8.2)} ${n(hy + 1)}C${X(-1, 9.4)} ${n(hy - 13.5)} ${X(1, 9.4)} ${n(hy - 13.5)} ${X(1, 8.2)} ${n(hy + 1)}L${X(1, 6)} ${n(hy + 4.5)}Q${n(cx)} ${n(hy + 6.5)} ${X(-1, 6)} ${n(hy + 4.5)}Z"/>`;
 }
 
+// ---------- Flexiones: vista lateral con volumen ----------
+// Se activa con `hd` en la pose: hacia dónde apuntan los dedos (0 = suelo, -90 = pared). Manos y pies no resbalan.
+export const SIDEVB = [12, 28, 170, 136];
+const HEAD = '<path class="f-skin" d="M-6.4-3C-6.4-10.5 7.2-11 7.4-3.4L9.6 .6 7.6 1.6C7.8 5.4 6.6 7.4 3 7.4L-3.6 6.4Z"/><path class="f-hair" d="M6.9-5.2C5.6-12.4-8.4-12.6-8.4-2.6-8.4 1.6-7 4.6-4.6 5.4L-2.4 1.2-1.6-3.2Q3-3.4 6.9-5.2Z"/><circle class="f-skin" cx="-1.2" cy="0" r="2"/><circle class="f-eye" cx="4.9" cy="-1.2" r="1"/>';
+const TORSO = '<path class="f-shirt" d="M-8.2-4C-7.6-10-6.6-14-7.4-20-9-27-9.6-34-5.6-39.5Q-1-43 3.8-40C9-37 11.6-31 10.6-25.5 9.6-19 7-13 7.8-4Q0-1.4-8.2-4Z"/><path class="f-ink" d="M-3.4-25Q-5.6-19-3.6-12"/>';
+function bodySide(p, J, behind, front) {
+  const far = i => (i ? ' far' : '');
+  const arm = i => limb(J.elbow[i], 4.2, J.hand[i], 2.9, `f-skin${far(i)}`) + limb(J.sho, 5.8, J.elbow[i], 4.1, `f-skin${far(i)}`)
+    + limb(step(J.hand[i], p.hd, -2), 2.7, step(J.hand[i], p.hd, 6), 1.8, `f-skin${far(i)}`);
+  const leg = i => {
+    const K = J.knee[i], A = J.ankle[i];
+    return limb(K, 5, A, 3, `f-skin${far(i)}`) + limb(step(A, p.sh[i], 2.5), 3.7, J.toe[i], 2.9, `f-shoe${far(i)}`)
+      + limb(J.hip, 7.4, K, 5, `f-skin${far(i)}`) + limb(J.hip, 8, step(J.hip, p.th[i], 19), 6.9, `f-short${far(i)}`);
+  };
+  const put = (q, ang, inner) => `<g transform="translate(${pt(q)})rotate(${n(ang + 90)})">${inner}</g>`;
+  return behind + arm(1) + leg(1) + limb(J.sho, 5, J.head, 4.4, 'f-skin') + put(J.head, p.h ?? p.t, HEAD)
+    + leg(0) + put(J.hip, p.t, TORSO) + arm(0) + front;
+}
+// Pose intermedia con manos y pies clavados en su sitio: brazos y piernas se recalculan hasta ellos
+function pinned(a, b, out, k) {
+  const A = joints(a), B = joints(b), mix = (u, v) => [lerp(u[0], v[0], k), lerp(u[1], v[1], k)];
+  const side = (hi, lo, i) => { // hacia qué lado dobla: lo decide la pose más flexionada
+    const d = [a, b].map(q => ((q[lo][i] - q[hi][i]) % 360 + 540) % 360 - 180);
+    return (Math.abs(d[0]) > Math.abs(d[1]) ? d[0] : d[1]) < 0 ? -1 : 1;
+  };
+  // El cuerpo gira recto como una tabla desde el apoyo: los tobillos o, con las piernas dobladas, las rodillas
+  const bent = Math.abs(((a.sh[0] - a.th[0]) % 360 + 540) % 360 - 180) > 20;
+  const base = bent ? mix(A.knee[0], B.knee[0]) : mix(A.ankle[0], B.ankle[0]);
+  const aim = mix(A.sho, B.sho), t = deg(Math.atan2(aim[1] - base[1], aim[0] - base[0]));
+  const hip = step(base, t, bent ? LEN.th : LEN.th + LEN.sh - 0.1), sho = step(hip, t, LEN.torso);
+  Object.assign(out, { x: hip[0], y: hip[1], t });
+  for (const i of [0, 1]) {
+    [out.ua[i], out.fa[i]] = twoBone(sho, mix(A.hand[i], B.hand[i]), LEN.ua, LEN.fa, side('ua', 'fa', i));
+    [out.th[i], out.sh[i]] = twoBone(hip, mix(A.ankle[i], B.ankle[i]), LEN.th, LEN.sh, side('th', 'sh', i));
+  }
+  return { ...out, hd: a.hd };
+}
+
 function body(p, props) {
   if (p.back) return bodyBack(p);
   const J = joints(p);
@@ -170,6 +208,7 @@ function body(p, props) {
   });
   // Material detrás del muñeco, salvo lo que se agarra con la mano cercana
   const front = (props || []).map(q => (typeof q === 'string' ? q : q.k)).map(k => k === 'rings' || k === 'band');
+  if (p.hd != null) return bodySide(p, J, pr.filter((_, i) => !front[i]).join(''), pr.filter((_, i) => front[i]).join(''));
   return `${pr.filter((_, i) => !front[i]).join('')}${arm(1)}${leg(1)}${line(J.hip, J.sho, 'f-torso')}<circle class="f-head" cx="${n(J.head[0])}" cy="${n(J.head[1])}" r="${LEN.head}"/>${leg(0)}${arm(0)}${pr.filter((_, i) => front[i]).join('')}`;
 }
 
@@ -188,7 +227,7 @@ export function poseAt(a, b, k) {
     const def = (p, i) => (key === 'ft' ? p.sh[i] - 90 : p[key][i]);
     out[key] = [0, 1].map(i => lerpAng(a[key]?.[i] ?? def(a, i), b[key]?.[i] ?? def(b, i), k));
   }
-  return out;
+  return a.hd != null ? pinned(a, b, out, k) : out;
 }
 
 const attr = o => JSON.stringify(o).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
@@ -197,7 +236,7 @@ export function figureSVG(spec, { size, animate = false, cls = '' } = {}) {
   const anim = animate && spec.b;
   const vb = spec.vb || [0, 0, 200, 160];
   const dims = size ? ` width="${size}" height="${Math.round((size * vb[3]) / vb[2])}"` : '';
-  return `<svg class="fig ${spec.a.back ? 'fig-back ' : ''}${cls}" viewBox="${vb.join(' ')}"${dims} role="img" aria-hidden="true"${anim ? ` data-pose-a="${attr(spec.a)}" data-pose-b="${attr(spec.b)}" data-props="${attr(spec.props || [])}"` : ''}><g class="f-scene">${body(spec.a, spec.props)}</g></svg>`;
+  return `<svg class="fig ${spec.a.back ? 'fig-back ' : spec.a.hd != null ? 'fig-side ' : ''}${cls}" viewBox="${vb.join(' ')}"${dims} role="img" aria-hidden="true"${anim ? ` data-pose-a="${attr(spec.a)}" data-pose-b="${attr(spec.b)}" data-props="${attr(spec.props || [])}"` : ''}><g class="f-scene">${body(spec.a, spec.props)}</g></svg>`;
 }
 
 // Anima todas las figuras con pose b dentro de root. Se detiene sola cuando la figura sale del DOM.

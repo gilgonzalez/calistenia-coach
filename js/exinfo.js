@@ -1,7 +1,7 @@
 // Fichas de ejercicio: objetivo, paso a paso, corrección del error típico, variante y figura animada.
 // Formato inspirado en las fichas de guías ilustradas de calistenia; todo el contenido es propio.
 import { TRACKS } from './data.js';
-import { ik, BACKVB } from './figure.js';
+import { ik, BACKVB, SIDEVB } from './figure.js';
 
 // ---------- Poses ----------
 const AY = 137;            // tobillo apoyado en el suelo
@@ -67,15 +67,15 @@ const pike = (hip, S, feet, hand = [134, HAND], o = {}) => ik({ hip, t: ang(hip,
 const hstand = (sy, x = 160, o = {}) => ik({ hip: [x + 2, sy - 38], t: 92, hands: [[x, HAND], [x - 4, HAND]], eb: [-1, -1], th: [-88, -92], sh: [-88, -92], ...o });
 
 const P = {
-  push0: pushPose([46, AY], [112, 42], [126, 50], [150, 52], { feet: [[46, AY], [42, AY]] }),
-  push1: pushPose([24, AY], [128, 74], [134, 92], [134, 103]),
-  push2: { a: kneePlank([70, 134], [128, 98], { hands: [[128, HAND], [124, HAND]], eb: [-1, -1] }), b: kneePlank([70, 134], [136, 124], { hands: [[128, HAND], [124, HAND]], eb: [-1, -1] }) },
+  push0: pushPose([62, 136], [112, 47], [130, 60], [149, 58], { ft: [0, 0] }),
+  push1: pushPose([24, 130], [104, 67], [116, 87], [126, 97]),
+  push2: { a: kneePlank([64, 134], [128, 98], { hands: [[128, HAND], [124, HAND]], eb: [-1, -1] }), b: kneePlank([64, 134], [134, 124], { hands: [[128, HAND], [124, HAND]], eb: [-1, -1] }) },
   push3: PU,
   push4: pushPose([30, 130], [124, 98], [130, 124], [124, HAND]),
   push5: pushPose([36, 102], [130, 98], [136, 124], [130, HAND]),
   push6: { a: PU.a ?? PU.top, b: plank([30, 130], [134, 124], { hands: [[128, HAND], [172, HAND]], eb: [-1, -1] }) },
-  push7: pushPose([30, 128], [124, 96], [132, 122], [112, HAND]),
-  push8: { a: plank([30, 130], [128, 98], { hands: [[128, HAND], [148, 126]], eb: [-1, -1] }), b: plank([30, 130], [134, 122], { hands: [[128, HAND], [148, 126]], eb: [-1, -1] }) },
+  push7: pushPose([30, 128], [124, 96], [132, 122], [115, HAND]),
+  push8: { a: plank([30, 130], [128, 98], { hands: [[128, HAND], [160, 122]], eb: [-1, 1] }), b: plank([30, 130], [134, 122], { hands: [[128, HAND], [160, 122]], eb: [-1, 1] }) },
 
   pull0: { a: up(70) },
   pull0b: { a: towel(24), b: towel(4) },
@@ -154,6 +154,9 @@ const P = {
     b: ik({ hip: [84, 78], t: -48, hands: [[104, 70], [100, 70]], eb: [-1, -1], feet: [[100, 136], [96, 134]] }),
   },
 };
+// Flexiones con volumen: dedos hacia la pared en push0, al frente en el resto; la cabeza mira un poco adelante
+P.push3 = { a: PU.top, b: PU.bot };
+for (let i = 0; i <= 8; i++) for (const q of Object.values(P[`push${i}`])) { q.hd = i ? 0 : -90; q.h = q.t - (i ? 14 : 0); }
 P.dips5b = P.push4;
 P.dips6b = P.push5;
 Object.assign(P, {
@@ -168,8 +171,8 @@ Object.assign(P, {
 });
 
 const PROPS = {
-  push0: [{ k: 'wall', x: 152 }, 'floor'], push1: [{ k: 'bench', x: 120, y: 104, w: 48 }, 'floor'], push5: [{ k: 'box', x: 14, y: 106, w: 34 }, 'floor'],
-  push8: [{ k: 'box', x: 140, y: 128, w: 16 }, 'floor'],
+  push0: [{ k: 'wall', x: 152 }, 'floor'], push1: [{ k: 'bench', x: 120, y: 100, w: 48 }, 'floor'], push5: [{ k: 'box', x: 14, y: 113, w: 34 }, 'floor'],
+  push8: [{ k: 'box', x: 152, y: 125, w: 20 }, 'floor'],
   pull0b: ['door', 'floor'], pull5b: ['door', 'floor'], pull1b: [{ k: 'table', x: 96, y: 82, w: 84 }, 'floor'],
   pull2: [ROWBAR, 'floor'], pull3b: [ROWBAR, { k: 'box', x: 4, y: 108, w: 34 }, 'floor'], pull4b: [ROWBAR, { k: 'box', x: 4, y: 108, w: 34 }, 'floor'],
   pull6b: [ROWBAR, { k: 'box', x: 4, y: 108, w: 34 }, 'floor'], pull7b: [ROWBAR, { k: 'box', x: 4, y: 108, w: 34 }, 'floor'], pull8b: [ROWBAR, { k: 'box', x: 4, y: 108, w: 34 }, 'floor'],
@@ -179,7 +182,7 @@ const PROPS = {
   dips0: [BENCH, 'floor'], dips1: [BENCH, 'floor'], dips4b: [BENCH, 'floor'],
   dips2b: [BENCH, { k: 'box', x: 150, y: 116, w: 34 }, 'floor'], dips3b: [BENCH, { k: 'box', x: 150, y: 116, w: 34 }, 'floor'],
   dips2: [DIPS, 'floor'], dips3: [DIPS, 'floor'], dips4: [DIPS, 'floor'], dips5: [DIPS, 'floor'], dips6: [{ k: 'bar', x: 104, y: 70, w: 34 }, 'floor'],
-  dips5b: ['floor'], dips6b: [{ k: 'box', x: 20, y: 106, w: 34 }, 'floor'],
+  dips5b: ['floor'], dips6b: [{ k: 'box', x: 20, y: 113, w: 34 }, 'floor'],
   hs1: [{ k: 'wall', x: 30 }, 'floor'], hs2: [{ k: 'wall', x: 178 }, 'floor'], hs4: [{ k: 'wall', x: 178 }, 'floor'], hs5: [{ k: 'wall', x: 176 }, 'floor'], hs7: [{ k: 'wall', x: 176 }, 'floor'],
   hs3: [{ k: 'box', x: 30, y: 104, w: 34 }, 'floor'],
 };
@@ -189,7 +192,7 @@ const poseFor = id => {
   const p = P[id];
   if (!p) return null;
   const props = PROPS[id] || (HANGING.includes(id) ? ['bar', 'floor'] : ['floor']);
-  return V(p.a ?? p.top, p.b ?? p.bot, props, p.a?.back ? BACKVB : INVERTED.includes(id) ? INVVB : HANGING.includes(id) ? HANGVB : null);
+  return V(p.a ?? p.top, p.b ?? p.bot, props, p.a?.back ? BACKVB : p.a?.hd === 0 ? SIDEVB : INVERTED.includes(id) ? INVVB : HANGING.includes(id) ? HANGVB : null);
 };
 
 // ---------- Contenido ----------
