@@ -2,7 +2,9 @@
 // 1) Respuestas instantáneas con los datos reales del usuario (sin conexión, sin IA).
 // 2) IA local opcional (WebLLM + WebGPU) para conversación libre, con el contexto del usuario.
 import * as AC from './activities.js';
-import { TRACKS, TRACK_ORDER, TEMPLATES, WARMUP, COOLDOWN, MOBILITY, RECOVERY, EXTRA, FINISHERS, PAIN_SWAP, YT, GOALS, WEEKDAYS_LONG } from './data.js';
+import * as CL from './challenges.js';
+import * as G from './guided.js';
+import { TRACKS, TRACK_ORDER, TEMPLATES, MOBILITY, RECOVERY, EXTRA, FINISHERS, VARIETY, PAIN_SWAP, YT, GOALS, WEEKDAYS_LONG } from './data.js';
 import * as C from './coach.js';
 import * as T from './trainer.js';
 import * as M from './memory.js';
@@ -21,7 +23,7 @@ function getCatalog() {
   const items = [];
   const add = (ex, id) => ex?.name && items.push({ ...ex, id: id || ex.id, keys: norm(`${ex.name} ${YT[id || ex.id] || ex.yt || ''}`) });
   for (const t of TRACK_ORDER) TRACKS[t].levels.forEach(l => { add(l); if (l.alt) add(l.alt); });
-  [...WARMUP.general, WARMUP.wrist, WARMUP.scap, WARMUP.hips, WARMUP.shoulder, ...COOLDOWN, ...MOBILITY].forEach(x => add(x));
+  [...G.items(), ...MOBILITY, ...VARIETY].forEach(x => add(x));
   Object.values(RECOVERY).flat().forEach(x => add(x));
   Object.values(EXTRA).forEach(x => add(x));
   Object.values(FINISHERS).flat().forEach(x => add(x));
@@ -98,6 +100,17 @@ function progressReply(st) {
   else if (h.daysSince != null && h.daysSince >= 3) txt += duro(st) ? ` Pero llevas ${h.daysSince} días sin entrenar y eso lo tira todo abajo.` : ` Llevas ${h.daysSince} días sin entrenar: toca retomar.`;
   else if (done >= target) txt += ' Semana cumplida. Así me gusta.';
   return { text: txt, mood: done >= target ? 'proud' : h.daysSince >= 3 && !sp.sessions ? 'angry' : 'happy' };
+}
+
+function challengesReply(st) {
+  const action = { label: '🎯 Ver mis retos', go: 'profile/challenges' };
+  const cs = CL.all(st);
+  if (!cs.length) return { text: 'No tienes ningún reto diario. Crea uno en tu perfil y lo vas sumando a ratos durante el día.', mood: 'thinking', action };
+  const left = cs.filter(c => !CL.day(c).met);
+  return {
+    text: `${cs.map(c => { const d = CL.day(c), s = CL.stats(c); return `${c.name}: ${d.n} de ${d.goal} hoy${s.streak > 1 ? `, ${s.streak} días seguidos` : ''}`; }).join('. ')}. ${left.length ? (duro(st) ? 'El día no ha terminado: ciérralo.' : 'Aún queda día para completarlo.') : 'Todo cumplido. Así se hace.'}`,
+    mood: left.length ? 'serious' : 'proud', action,
+  };
 }
 
 function recordsReply(st) {
@@ -179,7 +192,7 @@ function medicalRestReply(st) {
 
 const RULES = [
   // Sin Claude no puedo entender qué cambiar: lo digo claro en vez de fingir
-  { re: /\b(cambia(me|r)?|modifica(me|r)?|ajusta(me|r)?|quita(me|r)?|anade(me)?|anadir|sustituye(me)?|sustituir|hazme|preparame|creame|mueve(me)?)\b.*\b(rutinas?|entrenos?|entrenamientos?|sesion|ejercicios?)\b/, fn: () => ({ text: 'Para cambiar tus rutinas hablando necesito estar conectado a Claude. Conéctame en tu perfil con tu clave de API y te las preparo, las cambio o muevo días desde aquí mismo.', mood: 'thinking', action: { label: '🧠 Conectar a Claude', go: 'profile/coach' } }) },
+  { re: /\b(cambia(me|r)?|modifica(me|r)?|ajusta(me|r)?|quita(me|r)?|anade(me)?|anadir|sustituye(me)?|sustituir|hazme|preparame|creame|mueve(me)?)\b.*\b(rutinas?|entrenos?|entrenamientos?|sesion|ejercicios?|calentamientos?|estiramientos?)\b/, fn: () => ({ text: 'Para cambiar tus rutinas hablando necesito estar conectado a Claude. Conéctame en tu perfil con tu clave de API y te las preparo, las cambio o muevo días desde aquí mismo.', mood: 'thinking', action: { label: '🧠 Conectar a Claude', go: 'profile/coach' } }) },
   { re: /(operad|me opere|operarme|operacion|cirugia|intervencion quirurgica|reposo|baja medica|convalecen|postoperatorio|me han dado puntos)/, fn: medicalRestReply },
   { re: /^(hola|buenas|hey|ey|que tal|buenos dias|buenas tardes|buenas noches|holi)\b/, fn: st => {
     const m = C.coachMessage(st);
@@ -187,6 +200,7 @@ const RULES = [
   } },
   { re: /\b(gracias|grande|crack|eres (el|la) mejor|te quiero)\b/, fn: st => ({ text: coachThanks(st), mood: 'proud' }) },
   { re: /(quien eres|que puedes hacer|ayuda|como funcionas|que sabes)/, fn: st => ({ text: `${coachOf(st).intro} Me sé tu historial entero: puedo decirte qué toca hoy, cuánto te falta para tu objetivo, cómo vas, tus récords, cómo se hace cualquier ejercicio, y aconsejarte sobre descanso, molestias, comida y motivación. Y si me activas el cerebro IA, charlamos de lo que quieras sobre entrenamiento.`, mood: 'happy' }) },
+  { re: /\bretos?\b/, fn: challengesReply },
   { re: /(que|cual) (toca|entreno|hago|hacemos|sesion)|toca hoy|entreno de hoy|sesion de hoy|plan de hoy|que hago hoy/, fn: todayPlan },
   { re: /(objetivo|meta|cuanto (me )?falta|me falta (mucho|poco)|cuanto (me )?queda|cuando (conseguire|lograre|hare|llegare)|hoja de ruta)/, fn: goalReply },
   { re: /(como voy|mi progreso|progreso|esta semana|resumen|estadistic|como lo llevo|voy bien)/, fn: progressReply },
@@ -203,7 +217,7 @@ const RULES = [
     const trend = last && first && b.length > 1 ? ` Desde tu primer registro has pasado de ${first.weight} a ${last.weight} kg.` : ' Registra tu peso en el check-in para que vea la tendencia.';
     return { text: `La calistenia construye músculo; la grasa se pierde en la cocina. Para perder grasa: déficit suave (300-500 kcal), mucha proteína y sigue entrenando fuerte para no perder músculo. Para ganar: ligero superávit y dormir bien.${trend}`, mood: 'thinking' };
   } },
-  { re: /(calentamiento|calentar)/, fn: () => ({ text: `Nunca te lo saltes: 5-7 minutos que preparan articulaciones y sistema nervioso. Siempre incluye: ${WARMUP.general.map(w => w.name.toLowerCase()).join(', ')}, y movilidad de muñecas/escápulas según lo que vayamos a cargar. En el entreno te lo guío con temporizador.`, mood: 'serious' }) },
+  { re: /(calentamiento|calentar)/, fn: () => ({ text: `Nunca te lo saltes: 5-7 minutos que preparan articulaciones y sistema nervioso. Siempre lleva algo para subir pulsaciones, hombros, columna y piernas, y movilidad de muñecas o escápulas según lo que vayamos a cargar. Los ejercicios cambian de un entreno a otro. En el entreno te lo guío con temporizador.`, mood: 'serious' }) },
 ];
 
 export function ruleReply(st, text) {
@@ -271,6 +285,9 @@ ${buildContext(st)}
 
 OTROS DEPORTES QUE PRACTICA (niveles de intensidad 1 a 3):
 ${AC.promptText(st)}
+
+RETOS DIARIOS (repeticiones que va sumando a ratos, aparte de sus sesiones):
+${CL.promptText(st)}
 
 TU MEMORIA (úsala para personalizar, sin recitarla entera):
 ${M.memorySummary(st)}`;

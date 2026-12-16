@@ -1,7 +1,7 @@
 // Fichas de ejercicio: objetivo, paso a paso, corrección del error típico, variante y figura animada.
 // Formato inspirado en las fichas de guías ilustradas de calistenia; todo el contenido es propio.
 import { TRACKS } from './data.js';
-import { ik } from './figure.js';
+import { ik, BACKVB } from './figure.js';
 
 // ---------- Poses ----------
 const AY = 137;            // tobillo apoyado en el suelo
@@ -35,6 +35,9 @@ const pushPose = (A, top, bot, hand, o = {}) => ({
 const BAR = 8;
 const hangLegs = { feet: [[98, 132], [94, 130]], kb: [-1, -1] };
 const hang = (sy = 48, x = 100, o = {}) => ik({ hip: [x - 2, sy + 38], t: -92, hands: [[x, BAR], [x - 3, BAR]], eb: [1, 1], ...hangLegs, ...o, feet: o.feet || [[x - 2, sy + 84], [x - 6, sy + 82]] });
+
+// Dominadas, vistas de espaldas (y = altura de los hombros)
+const up = (y, o = {}) => ({ back: 1, y, up: 0, g: 30, dx: 0, ...o });
 
 // Remo australiano: barra baja en (136, 78)
 const ROWBAR = { k: 'bar', x: 150, y: 78, w: 22 };
@@ -74,20 +77,20 @@ const P = {
   push7: pushPose([30, 128], [124, 96], [132, 122], [112, HAND]),
   push8: { a: plank([30, 130], [128, 98], { hands: [[128, HAND], [148, 126]], eb: [-1, -1] }), b: plank([30, 130], [134, 122], { hands: [[128, HAND], [148, 126]], eb: [-1, -1] }) },
 
-  pull0: { a: hang(48) },
+  pull0: { a: up(70) },
   pull0b: { a: towel(24), b: towel(4) },
-  pull1: { a: hang(48), b: hang(43) },
+  pull1: { a: up(74.5, { up: 5 }), b: up(68) },
   pull1b: { a: row([40, AY], [104, 124], [108, 86], { feet: [[44, AY], [48, AY]], kb: [-1, -1] }), b: row([40, AY], [102, 98], [108, 86], { feet: [[44, AY], [48, AY]], kb: [-1, -1] }) },
   pull2: { a: row([24, AY], [138, 118]), b: row([24, AY], [134, 92]) },
-  pull3: { a: hang(22, 100, { feet: [[96, 100], [92, 98]] }), b: hang(48) },
+  pull3: { a: up(34), b: up(70) },
   pull3b: { a: row([22, 104], [138, 118]), b: row([22, 104], [134, 92]) },
-  pull4: { a: hang(48), b: hang(22, 100, { feet: [[96, 100], [92, 98]] }) },
+  pull4: { a: up(72, { g: 18 }), b: up(35, { g: 18 }) },
   pull4b: { a: row([22, 104], [138, 118]), b: row([22, 104], [136, 90]) },
-  pull5: { a: hang(48), b: hang(22, 100, { feet: [[96, 100], [92, 98]] }) },
+  pull5: { a: up(70), b: up(34) },
   pull5b: { a: towel(26), b: towel(6) },
-  pull6: { a: hang(48), b: hang(16, 100, { feet: [[96, 94], [92, 92]] }) },
+  pull6: { a: up(70), b: up(31) },
   pull6b: { a: row([22, 104], [138, 118], [146, 78], { hands: [[146, 78], [128, 120]] }), b: row([22, 104], [134, 92], [146, 78], { hands: [[146, 78], [124, 96]] }) },
-  pull7: { a: hang(48, 100, { hands: [[100, BAR], [140, BAR]] }), b: hang(22, 100, { hands: [[100, BAR], [140, BAR]], feet: [[96, 100], [92, 98]] }) },
+  pull7: { a: up(66.5, { g: 37 }), b: up(35, { g: 37, dx: -18 }) },
   pull7b: { a: row([22, 104], [138, 118], [146, 78], { hands: [[146, 78], [128, 120]] }), b: row([22, 104], [136, 90], [146, 78], { hands: [[146, 78], [124, 94]] }) },
   pull8: {
     a: ik({ hip: [94, 104], t: -84, hands: [[100, 60], [97, 60]], eb: [1, 1], feet: [[90, 150], [86, 148]], kb: [-1, -1] }),
@@ -186,7 +189,7 @@ const poseFor = id => {
   const p = P[id];
   if (!p) return null;
   const props = PROPS[id] || (HANGING.includes(id) ? ['bar', 'floor'] : ['floor']);
-  return V(p.a ?? p.top, p.b ?? p.bot, props, INVERTED.includes(id) ? INVVB : HANGING.includes(id) ? HANGVB : null);
+  return V(p.a ?? p.top, p.b ?? p.bot, props, p.a?.back ? BACKVB : INVERTED.includes(id) ? INVVB : HANGING.includes(id) ? HANGVB : null);
 };
 
 // ---------- Contenido ----------

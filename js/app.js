@@ -22,6 +22,7 @@ import * as NV from './neural-voice.js';
 import * as BR from './brain.js';
 import * as RT from './routines.js';
 import * as AC from './activities.js';
+import * as CL from './challenges.js';
 import * as TQ from './technique.js';
 
 let S = load();
@@ -165,7 +166,7 @@ const nav = active => `
       .map(([r, i, l]) => `<a href="#/${r}" class="${active === r ? 'on' : ''}"><span>${i}</span>${l}</a>`).join('')}
   </nav>`;
 
-const page = (body, active) => `<main class="page">${body}</main>${daySheet()}${active ? nav(active) : ''}`;
+const page = (body, active) => `<main class="page">${body}</main>${daySheet()}${challengeSheet()}${active ? nav(active) : ''}`;
 const REST_LINES = ['Respira hondo por la nariz. La siguiente serie es la que cuenta.', 'Un sorbo de agua y sacude los brazos.', 'Visualiza la técnica perfecta antes de empezar.', 'Afloja hombros y cuello. Tensión solo donde toca.', 'Lo estás haciendo bien. Mantén la calidad.', 'Piensa en la bajada lenta: ahí está la fuerza.', 'Concéntrate. Nada de móvil, que te estoy viendo.'];
 
 function seg(key, val, options, group = 'ck') {
@@ -261,6 +262,7 @@ function vHome() {
       <a class="rank-pill" href="#/medals" aria-label="Rango ${esc(rank.name)}. Ver logros">${rank.icon} ${rank.name}</a>
     </header>
     ${todayHero(msg)}
+    ${challengesHome()}
     <section class="h-sec">
       <div class="row between"><h3>Tu semana</h3>${streak ? `<span class="muted small">🔥 ${streak} ${streak === 1 ? 'semana cumplida' : 'semanas seguidas'}</span>` : ''}</div>
       <div class="week">${week}</div>
@@ -383,7 +385,7 @@ function routinesSection() {
       : `<p class="muted small">Conecta a ${name} con Claude en tu perfil para pedirle rutinas y cambios desde el chat.</p>`}`;
 }
 
-const routineList = items => `<ul class="rt-list">${items.map(x => { const f = EXINFO[x.id]; return `<li><span class="rt-fig">${f ? figureSVG(f.pose, { size: 46 }) : '💪'}</span><span class="grow">${esc(x.name)}</span><b>${esc(x.dose)}</b></li>`; }).join('')}</ul>`;
+const routineList = items => `<ul class="rt-list">${items.map(x => { const f = EXINFO[x.id]; return `<li><span class="rt-fig">${f ? figureSVG(f.pose, { size: 46 }) : x.icon || '💪'}</span><span class="grow">${esc(x.name)}</span><b>${esc(x.dose)}</b></li>`; }).join('')}</ul>`;
 
 const activityItem = a => `<div class="list-item"><span>${AC.icon(a.sport)}</span><div class="grow"><b>${esc(a.sport)}</b><div class="muted small">${fmtDate(a.date)} · ${a.minutes} min${a.level ? ` · nivel ${a.level} (${AC.LEVELS[a.level]})` : ''}${a.note ? ` · ${esc(a.note)}` : ''}</div></div><button class="mem-x" data-a="act-del" data-id="${a.id}" aria-label="Borrar ${esc(a.sport)}">✕</button></div>`;
 
@@ -403,6 +405,7 @@ function daySheet() {
     ${body}
     ${x.done.filter(w => w.kind === 'training').map(w => `<a class="list-item" href="#/workout/${w.id}"><div class="grow"><b>${esc(w.title || w.templateName || 'Entreno')}</b><div class="muted small">${w.duration} min · +${w.xp} XP</div></div><span class="chev">›</span></a>`).join('')}
     ${x.sports.map(activityItem).join('')}
+    ${CL.all(S).map(c => [c, CL.day(c, x.k)]).filter(([, d]) => d.n).map(([c, d]) => `<button class="list-item ch-day" data-a="ch-see" data-id="${esc(c.id)}" data-k="${x.k}"><span>${esc(c.icon)}</span><span class="grow"><b>Reto: ${esc(c.name.toLowerCase())}</b><span class="muted small">${num(d.n)} de ${num(d.goal)}${d.met ? ' · cumplido ✓' : ''}</span></span><span class="chev">›</span></button>`).join('')}
     ${open ? `${x.today && x.kind !== 'rest' ? `<button class="btn primary big" data-a="plan-go">💪 Empezar</button>` : ''}
       ${BR.enabled(S) ? `<button class="btn ${x.today && x.kind !== 'rest' ? 'ghost' : 'primary'} big" data-a="bz-draft" data-v="${x.today ? 'Para hoy, ' : `Para el ${wd} ${x.d.getDate()}, `}">💬 Pedirle un cambio a ${esc(CO.coachName(S))}</button>` : ''}
       <div class="row center">
@@ -422,6 +425,176 @@ function changePlan(fn) {
   rerender();
   ui.undo = { before, after: RT.planSnapshot(S), t: null };
   toast(`<div class="grow">${esc(r.did)}</div><button class="btn ghost small" data-a="plan-undo">Deshacer</button>`);
+}
+
+// ---------- Retos diarios ----------
+
+const num = CL.num;
+const onChallenges = () => location.hash.startsWith('#/profile') && ui.profTab === 'challenges';
+const chSel = () => CL.find(S, ui.chSel) || CL.all(S)[0] || null;
+const chRing = (d, inner, cls = '') => `<span class="ch-ring ${d.met ? 'met' : ''} ${cls}" style="--p:${d.pct}"><span>${inner}</span></span>`;
+const chStatus = d => (d.extra ? `Cumplido · ${num(d.extra)} de más` : d.met ? 'Cumplido' : d.n ? `Faltan ${num(d.left)}` : 'Sin empezar');
+const streakTxt = n => `🔥 ${n} ${n === 1 ? 'día' : 'días seguidos'}`;
+
+// Inicio: un vistazo y un toque para sumar lo mismo que la última vez; la fila abre el resto
+function challengesHome() {
+  const cs = CL.all(S);
+  if (!cs.length) return '';
+  const met = cs.filter(c => CL.day(c).met).length;
+  return `<section class="h-sec">
+    <div class="row between"><h3>Retos de hoy</h3>${met ? `<span class="muted small">${met} de ${cs.length} ${met === 1 ? 'cumplido' : 'cumplidos'}</span>` : ''}</div>
+    <div class="h-list">${cs.map(c => {
+      const d = CL.day(c), s = CL.stats(c), n = CL.lastAdd(c), name = esc(c.name);
+      return `<div class="h-row ch-row"><button class="ch-open" data-a="ch-open" data-id="${esc(c.id)}" aria-label="${name}: ${d.n} de ${d.goal}. Abrir">${chRing(d, d.met ? '✓' : esc(c.icon))}<span class="grow"><b>${name} <span class="ch-n">${num(d.n)}<small>/${num(d.goal)}</small></span></b><span class="muted small">${chStatus(d)}${s.streak ? ` · ${streakTxt(s.streak)}` : ''}</span></span></button>
+        <button class="plate ch-plus" id="chp-${esc(c.id)}" style="--c:${plateColor(n)}" data-a="ch-quick" data-id="${esc(c.id)}" data-n="${n}" aria-label="Sumar ${n} ${name.toLowerCase()}"><span>+${n}</span></button></div>`;
+    }).join('')}</div>
+  </section>`;
+}
+
+// Colores de los discos de halterofilia: 5 blanco, 10 verde, 15 amarillo, 20 azul, 25 o más rojo
+const plateColor = n => (n >= 25 ? '#e5484d' : n >= 20 ? '#4b8df8' : n >= 15 ? '#ffc93c' : n >= 10 ? '#35b56a' : '#e9ebf0');
+
+// Discos para sumar y la barra con lo que ya llevas ese día (tocar un disco de la barra lo quita)
+function addPanel(c, d) {
+  const at = `data-id="${esc(c.id)}" data-k="${d.k}"`;
+  return `<div class="plates" role="group" aria-label="Sumar repeticiones">${CL.QUICK.map((n, i) => `<button class="plate" id="chq-${n}" style="--c:${plateColor(n)};--w:${17 + i}" data-a="ch-add" ${at} data-n="${n}" aria-label="Sumar ${n}"><span>+${n}</span></button>`).join('')}</div>
+    ${d.adds.length ? `<div class="barbell"><div class="bar-rod">${d.adds.map((n, i) => `<button style="--c:${plateColor(n)};--h:${Math.round(46 + Math.min(n, 30) * 1.1)}px" data-a="ch-del-add" ${at} data-i="${i}" aria-label="Quitar ${n}">${num(n)}</button>`).join('')}</div></div>
+      <p class="muted small center ch-hint">${d.adds.length === 1 ? 'Tu primera serie en la barra' : `${d.adds.length} series en la barra`} · toca un disco para quitarlo</p>` : ''}
+    ${ui.chFree ? `<form class="row ch-free" data-ch="add" ${at}><input id="ch-n" name="n" type="number" inputmode="numeric" min="1" max="${CL.MAX_ADD}" step="1" required placeholder="¿Cuántas?" aria-label="Repeticiones" class="grow"><button class="btn primary">Cargar</button></form>` : '<button class="btn-link ch-more" data-a="ch-free">Otra cantidad</button>'}`;
+}
+
+// Lo que dice el entrenador según cómo va el día
+function challengeCheer(d) {
+  if (d.extra) return ['proud', `${num(d.extra)} de más. Lo de cumplir se te queda corto.`];
+  if (d.met) return ['proud', '¡Reto cumplido! Hoy ya no me debes nada.'];
+  if (d.pct >= 0.75) return ['happy', `Solo ${num(d.left)}. No me dejes esto a medias.`];
+  if (d.pct >= 0.5) return ['happy', 'La mitad ya está. Ahora no se para.'];
+  if (d.n) return ['happy', 'Buen arranque. Ve cargando discos a ratos.'];
+  return S.profile.tone === 'duro' ? ['serious', 'La barra está vacía. Carga el primer disco.'] : ['happy', 'Cuando quieras: carga el primer disco.'];
+}
+
+function challengeSheet() {
+  const c = ui.chOpen && CL.find(S, ui.chOpen);
+  if (!c) return '';
+  const d = CL.day(c), s = CL.stats(c);
+  const pose = EXINFO[CL.figId(c)]?.pose;
+  const [mood, said] = challengeCheer(d);
+  return `<div class="sheet-ov" role="dialog" aria-modal="true" aria-labelledby="ch-t"><div class="sheet-bg" data-a="ch-close"></div><div class="sheet ch-sheet">
+    <div class="ch-scene ${d.met ? 'met' : ''}" style="--p:${d.pct}">
+      <div class="ch-water"></div>
+      ${[75, 50, 25].map(m => `<i class="ch-mark" style="bottom:${m}%">${num(Math.round(d.goal * m / 100))}</i>`).join('')}
+      <button class="icon-btn" data-a="ch-close" aria-label="Cerrar">✕</button>
+      <h2 id="ch-t">${esc(c.name)}</h2>
+      <div class="ch-count" role="status"><b id="ch-num">${num(d.n)}</b><span>de ${num(d.goal)}</span></div>
+      ${s.streak ? `<span class="ch-flame">${streakTxt(s.streak)}</span>` : ''}
+      <div class="ch-fig">${pose ? figureSVG(pose, { animate: true }) : `<span class="ch-emoji">${esc(c.icon)}</span>`}</div>
+    </div>
+    <div class="ch-say">${mascot(mood, { size: 50, coach: CO.coachId(S) })}<p>${esc(said)}</p></div>
+    ${addPanel(c, d)}
+    <button class="btn-link ch-more" data-a="ch-see" data-id="${esc(c.id)}">Ver calendario y medallas</button>
+  </div></div>`;
+}
+
+// La escena reacciona a lo que acabas de sumar: sube el nivel, corre el contador y salta la cantidad
+function animateScene(from, d, n) {
+  const scene = document.querySelector('.ch-scene'), count = document.getElementById('ch-num');
+  if (!scene || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  scene.style.setProperty('--p', from.pct);
+  void scene.querySelector('.ch-water').offsetHeight;
+  scene.style.setProperty('--p', d.pct);
+  if (n) scene.insertAdjacentHTML('beforeend', `<span class="ch-fly" style="--c:${plateColor(n)}" aria-hidden="true">+${num(n)}</span>`);
+  document.querySelector('.bar-rod button:last-child')?.classList.toggle('load', !!n);
+  const t0 = performance.now(), step = t => {
+    if (!count.isConnected) return;
+    const k = Math.min(1, (t - t0) / 600);
+    count.textContent = num(Math.round(from.n + (d.n - from.n) * (1 - (1 - k) ** 3)));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+const monthName = ym => { const t = new Date(`${ym}-01T12:00`).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }); return t[0].toUpperCase() + t.slice(1); };
+const shiftMonth = (ym, n) => { const [y, m] = ym.split('-').map(Number); return C.dayKey(new Date(y, m - 1 + n, 1)).slice(0, 7); };
+
+// Perfil › Retos: total, calendario con el detalle de cada día, medallas y gestión
+function profChallenges() {
+  if (ui.chForm) return challengeForm();
+  const c = chSel();
+  if (!c) return '<section class="card center"><b>Sin retos diarios</b><p class="muted small">Elige un ejercicio y una cantidad al día. La vas sumando a ratos y, a medianoche, vuelta a empezar.</p><button class="btn primary" data-a="ch-new">Crear un reto</button></section>';
+  const today = C.dayKey();
+  const s = CL.stats(c);
+  const ym = ui.chMonth || today.slice(0, 7);
+  const m = CL.month(c, ym);
+  const k = ui.chDay || today, d = CL.day(c, k);
+  const next = CL.nextMedal(c);
+  const stat = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
+  // Se puede ir un mes más atrás del primero, por si quieres apuntar lo de antes
+  const first = shiftMonth(CL.firstMonth(c), -1);
+  return `
+    <div class="chips tech-f ch-pick">${CL.all(S).map(x => `<button class="${x === c ? 'on' : ''}" aria-pressed="${x === c}" data-a="ch-sel" data-id="${esc(x.id)}">${esc(x.icon)} ${esc(x.name)}</button>`).join('')}<button data-a="ch-new">＋ Nuevo</button></div>
+    <section class="ch-total"><b>${num(s.total)}</b><span class="muted">${esc(c.name.toLowerCase())} en total</span></section>
+    <div class="stats">${stat(s.streak, 'racha')}${stat(s.best, 'mejor racha')}${stat(s.met, s.met === 1 ? 'día cumplido' : 'cumplidos')}${stat(num(s.top?.n || 0), 'mejor día')}</div>
+    <section class="card">
+      <div class="row between ch-mon"><button class="icon-btn" data-a="ch-month" data-v="${shiftMonth(ym, -1)}" aria-label="Mes anterior" ${ym <= first ? 'disabled' : ''}>‹</button><div class="center"><b>${monthName(ym)}</b><div class="muted small">${num(m.total)} · ${m.met} ${m.met === 1 ? 'día cumplido' : 'días cumplidos'}</div></div><button class="icon-btn" data-a="ch-month" data-v="${shiftMonth(ym, 1)}" aria-label="Mes siguiente" ${ym >= today.slice(0, 7) ? 'disabled' : ''}>›</button></div>
+      <div class="cal">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(x => `<span aria-hidden="true">${x}</span>`).join('')}${m.cells.map(x => (!x ? '<i></i>' : `<button id="cal-${x.k}" class="${x.met ? 'met' : x.n ? 'part' : ''} ${x.k === today ? 'now' : ''} ${x.k === k ? 'on' : ''}" style="--p:${x.pct}" data-a="ch-day" data-k="${x.k}" aria-pressed="${x.k === k}" aria-label="${fmtDate(`${x.k}T12:00`)}: ${x.n} de ${x.goal}" ${x.k > today ? 'disabled' : ''}>${+x.k.slice(8)}</button>`)).join('')}</div>
+      <div class="ch-detail">
+        <div class="row between"><div><b class="cap-first">${k === today ? 'Hoy' : esc(new Date(`${k}T12:00`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }))}</b><div class="muted small">${k !== today && !d.n ? 'Nada apuntado' : chStatus(d)}</div></div><span class="ch-n big">${num(d.n)}<small>/${num(d.goal)}</small></span></div>
+        ${k === today ? `<button class="btn primary big" data-a="ch-open" data-id="${esc(c.id)}">Cargar repeticiones</button>` : `<button class="btn-link ch-fix" data-a="ch-fix" aria-expanded="${!!ui.chFix}">Corregir este día</button>${ui.chFix ? addPanel(c, d) : ''}`}
+      </div>
+    </section>
+    <a class="card row between" href="#/medals/${esc(c.id)}"><div><b>🏅 Medallas · ${CL.won(c)}/${CL.medals(c).length}</b><div class="muted small">${next ? `La más cerca: ${esc(next.name)}${next.need > 1 ? ` (${num(next.now)}/${num(next.need)})` : ''}` : 'Las tienes todas'}</div></div><span class="chev">›</span></a>
+    <div class="row center"><button class="btn-link" data-a="ch-edit">Editar reto</button><button class="btn-link bad" data-a="ch-del-ask">Borrar reto</button></div>
+    ${ui.confirm === 'ch-del' ? dialog(`¿Borrar el reto de ${c.name.toLowerCase()}?`, `Se borran su historial (${num(s.total)} repeticiones) y sus medallas (${CL.won(c)}). Los demás retos no cambian.`, 'Cancelar', 'Borrar', 'ch-del') : ''}`;
+}
+
+function challengeForm() {
+  const f = ui.chForm;
+  const taken = new Set(CL.all(S).map(c => c.name));
+  return `<form class="card" data-ch="save">
+    <b>${f.id ? 'Editar reto' : 'Nuevo reto diario'}</b>
+    ${f.id ? '' : `<div class="chips">${CL.IDEAS.filter(([n]) => !taken.has(n)).map(([n, g]) => `<button type="button" class="${f.name === n ? 'on' : ''}" data-a="ch-idea" data-v="${n}" data-n="${g}">${n}</button>`).join('')}</div>`}
+    <label class="field">Ejercicio<input name="name" minlength="2" maxlength="24" required autocomplete="off" value="${esc(f.name)}" placeholder="Ej.: Sentadillas"></label>
+    <label class="field">Repeticiones al día<input name="goal" type="number" inputmode="numeric" min="1" max="${CL.MAX_GOAL}" step="1" required value="${esc(f.goal)}"></label>
+    ${f.id ? '<p class="muted small">El objetivo nuevo vale desde hoy. Los días anteriores conservan el suyo.</p>' : ''}
+    ${f.err ? `<p class="warn-txt small" role="alert">${esc(f.err)}</p>` : ''}
+    <div class="row ch-form-act"><button type="button" class="btn ghost" data-a="ch-cancel">Cancelar</button><button class="btn primary grow">${f.id ? 'Guardar' : 'Crear reto'}</button></div>
+  </form>`;
+}
+
+function saveChallengeForm(form) {
+  const name = form.elements.name.value, goal = +form.elements.goal.value, { id } = ui.chForm;
+  const r = CL.saveChallenge(S, { id, name, goal });
+  if (r.error) { ui.chForm = { id, name, goal, err: r.out }; rerender(); return; }
+  persist();
+  Object.assign(ui, { chForm: null, chSel: r.c.id }, id ? {} : { chDay: null, chMonth: null });
+  rerender();
+  window.scrollTo(0, 0);
+  toast(esc(r.did));
+}
+
+// Suma repeticiones y lo celebra si toca. undo: aviso con «Deshacer» (en el inicio, donde no se ve la lista)
+function addReps(id, n, { k, undo } = {}) {
+  const before = RT.planSnapshot(S);
+  const was = CL.find(S, id) && CL.day(CL.find(S, id), k);
+  const r = CL.add(S, id, n, k);
+  if (r.error) { toast(esc(r.out)); return; }
+  ui.chFree = false;
+  persist();
+  const focus = document.activeElement?.id;
+  rerender();
+  if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+  animateScene(was, r.now, n);
+  const closed = r.justMet && r.now.k === C.dayKey();
+  const name = esc(r.c.name.toLowerCase());
+  navigator.vibrate?.(closed ? [40, 60, 80] : 15);
+  const said = closed ? `<b>¡Reto cumplido!</b> ${num(r.now.n)} ${name} hoy` : `+${n} ${name} · ${num(r.now.n)}/${num(r.now.goal)}`;
+  if (undo) {
+    ui.undo = { before, after: RT.planSnapshot(S), t: null };
+    document.querySelectorAll('.toast').forEach(x => x.remove());
+    toast(`<div class="grow">${said}</div><button class="btn ghost small" data-a="plan-undo">Deshacer</button>`);
+  } else if (closed) toast(`<div>${said}</div>`);
+  if (closed) confetti();
+  if (r.medals.length) setTimeout(() => announce(r.medals.filter(m => CL.find(S, id)?.medals[m.id])), closed || undo ? 2200 : 0);
 }
 
 // ---------- Check-in ----------
@@ -503,6 +676,9 @@ function vPreview() {
       <ul class="plain">${s.warmup.map(w => `<li>${esc(w.name)} <span class="muted">· ${itemDur(w)}</span>${howTo(w)}</li>`).join('')}</ul>
     </section>
     <section><h3>Bloque principal</h3>${s.blocks.map(blockCard).join('')}</section>
+    <section class="card"><b>🧊 Estiramientos</b>
+      <ul class="plain">${(s.cooldown || []).map(w => `<li>${esc(w.name)} <span class="muted">· ${itemDur(w)}</span>${howTo(w)}</li>`).join('')}</ul>
+    </section>
     ${(() => {
       const here = `<button class="btn ${mg.user && S.settings.mygymFirst ? 'ghost' : 'primary big'}" data-a="begin">${mg.user ? `Empezar aquí con ${esc(CO.coachName(S))}` : 'Empezar'}</button>`;
       if (!mg.user) return here;
@@ -907,18 +1083,20 @@ function vWorkout(id) {
 
 // ---------- Logros ----------
 
-function vMedals() {
+const medalCard = (a, d, prog = '') => `<div class="medal ${d ? a.tier : 'locked'}"><span class="medal-ic">${d ? a.icon : '🔒'}</span><b>${esc(a.name)}</b><span class="small">${esc(a.desc)}</span><span class="tier">${TIER_LABEL[a.tier]}${d ? ` · ${new Date(d).toLocaleDateString('es-ES')}` : prog}</span></div>`;
+
+// Las del entreno y, aparte, las de cada reto diario
+function vMedals(id) {
+  const ch = CL.find(S, id);
   const rank = C.rankFor(S.xp);
   const got = ACHIEVEMENTS.filter(a => S.achievements[a.id]).length;
   return page(`
     <header class="top"><h1>Logros</h1></header>
     <section class="card rank-card"><div class="rank-big">${rank.icon}</div><div class="grow"><b>${rank.name}</b><div class="muted small">${S.xp} XP</div><div class="bar"><i style="width:${Math.round(rank.pct * 100)}%"></i></div><div class="muted small">${rank.next ? `Siguiente: ${rank.next.icon} ${rank.next.name} (${rank.next.xp} XP)` : 'Rango máximo'}</div></div></section>
     <details class="card"><summary>Todos los rangos</summary><ol class="ladder">${RANKS.map(r => `<li class="${S.xp >= r.xp ? 'done' : ''}">${r.icon} ${r.name} <span class="muted small">${r.xp} XP</span></li>`).join('')}</ol></details>
-    <h3>Medallas · ${got}/${ACHIEVEMENTS.length}</h3>
-    <div class="medals">${ACHIEVEMENTS.map(a => {
-      const d = S.achievements[a.id];
-      return `<div class="medal ${d ? a.tier : 'locked'}"><span class="medal-ic">${d ? a.icon : '🔒'}</span><b>${esc(a.name)}</b><span class="small">${esc(a.desc)}</span><span class="tier">${d ? `${TIER_LABEL[a.tier]} · ${new Date(d).toLocaleDateString('es-ES')}` : TIER_LABEL[a.tier]}</span></div>`;
-    }).join('')}</div>
+    <h3>Medallas · ${ch ? `${CL.won(ch)}/${CL.medals(ch).length}` : `${got}/${ACHIEVEMENTS.length}`}</h3>
+    ${CL.all(S).length ? `<div class="chips tech-f ch-pick">${[['', '🏋️ Entreno'], ...CL.all(S).map(c => [c.id, `${c.icon} ${c.name}`])].map(([v, l]) => `<button class="${(ch?.id || '') === v ? 'on' : ''}" aria-pressed="${(ch?.id || '') === v}" data-a="medals-of" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>` : ''}
+    <div class="medals">${ch ? CL.medals(ch).map(m => medalCard(m, m.date, m.need > 1 ? ` · ${num(m.now)}/${num(m.need)}` : '')).join('') : ACHIEVEMENTS.map(a => medalCard(a, S.achievements[a.id])).join('')}</div>
   `, 'medals');
 }
 
@@ -949,7 +1127,7 @@ function neuralCard() {
     <button class="btn ghost small" data-a="nv-remove">${ui.confirm === 'nv' ? '¿Seguro? Toca otra vez' : 'Borrar voces descargadas'}</button></div>`;
 }
 
-const PROFILE_TABS = [['progress', 'Progreso'], ['plan', 'Entreno'], ['coach', 'Coach'], ['account', 'Cuenta']];
+const PROFILE_TABS = [['progress', 'Progreso'], ['plan', 'Entreno'], ['challenges', 'Retos'], ['coach', 'Coach'], ['account', 'Cuenta']];
 
 function vProfile(tab) {
   if (PROFILE_TABS.some(([k]) => k === tab)) ui.profTab = tab;
@@ -957,7 +1135,7 @@ function vProfile(tab) {
   return page(`
     <header class="top"><h1>${esc(S.profile.name)}</h1><a class="rank-pill" href="#/medals">${C.rankFor(S.xp).icon} ${C.rankFor(S.xp).name}</a></header>
     <div class="tabs" role="tablist" aria-label="Apartados del perfil">${PROFILE_TABS.map(([k, l]) => `<button role="tab" id="tab-${k}" aria-selected="${k === cur}" aria-controls="prof-panel" tabindex="${k === cur ? 0 : -1}" data-a="prof-tab" data-v="${k}">${l}</button>`).join('')}</div>
-    <div role="tabpanel" id="prof-panel" aria-labelledby="tab-${cur}">${{ progress: profProgress, plan: profPlan, coach: profCoach, account: profAccount }[cur]()}</div>
+    <div role="tabpanel" id="prof-panel" aria-labelledby="tab-${cur}">${{ progress: profProgress, plan: profPlan, challenges: profChallenges, coach: profCoach, account: profAccount }[cur]()}</div>
   `, 'profile');
 }
 
@@ -1066,7 +1244,7 @@ function profAccount() {
       <p class="muted small">Todo se guarda solo en este dispositivo. Haz copias de seguridad de vez en cuando. Las fotos del seguimiento visual no van en la copia (pesan demasiado): se quedan en el móvil.</p>
       <div class="row"><button class="btn ghost" data-a="export">Exportar</button><label class="btn ghost">Importar<input type="file" accept="application/json" id="import" hidden></label></div>
       <button class="btn danger small" data-a="progress-reset-ask">Reiniciar progreso (ejercicios y rutinas a 0)</button>
-      ${ui.confirm === 'progress-reset' ? dialog('¿Reiniciar tu progreso?', 'Se borran tus entrenos, niveles, evaluaciones, XP, logros y fotos de seguimiento. Se conservan tu perfil, tus ajustes y la conexión con MyGym. No se puede deshacer (salvo que tengas una copia exportada).', 'Cancelar', 'Reiniciar', 'progress-reset') : ''}
+      ${ui.confirm === 'progress-reset' ? dialog('¿Reiniciar tu progreso?', 'Se borran tus entrenos, niveles, evaluaciones, XP, logros y fotos de seguimiento, y los contadores y medallas de tus retos diarios. Se conservan tu perfil, tus retos (a cero), tus ajustes y la conexión con MyGym. No se puede deshacer (salvo que tengas una copia exportada).', 'Cancelar', 'Reiniciar', 'progress-reset') : ''}
       <button class="btn danger small" data-a="reset">${ui.confirm === 'reset' ? '¿Seguro? Toca otra vez para borrar todo' : 'Borrar todos los datos'}</button>
     </section>
   `;
@@ -1457,6 +1635,7 @@ const SCREEN_NAMES = { home: 'inicio', program: 'programa', progress: 'programa'
 function screenText() {
   const [name, arg] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
   const ctx = screenCtx();
+  if (onChallenges()) return `sus retos diarios${chSel() ? ` (${chSel().name})` : ''}`;
   if (ctx.kind === 'analysis') return `el informe de técnica [${ctx.id}] de ${ctx.ex?.name}`;
   if (ctx.kind === 'set' || ctx.kind === 'rest') return `entreno en curso, ${ctx.kind === 'rest' ? 'descansando antes de' : 'en'} ${ctx.b.name}, serie ${ctx.st.s + 1} de ${ctx.b.targets.length}`;
   if (ctx.kind === 'preview') return 'la vista previa de la sesión de hoy';
@@ -1472,7 +1651,7 @@ function refreshUnder() {
   persist();
   ui.curKey = null;
   const name = (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
-  if (['home', 'program', 'progress', 'preview', 'run', 'history'].includes(name)) rerender();
+  if (['home', 'program', 'progress', 'preview', 'run', 'history', 'medals'].includes(name) || (onChallenges() && !ui.chForm)) rerender();
 }
 
 function ctxChips(ctx) {
@@ -1697,9 +1876,28 @@ async function brunoReply(compute, userText) {
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
+async function logReps(reps, reply) {
+  await wait(300);
+  const before = RT.planSnapshot(S);
+  const rs = reps.map(x => CL.add(S, x.id, x.n));
+  refreshUnder();
+  ui.undo = { before, after: RT.planSnapshot(S), t: reply.t };
+  navigator.vibrate?.(30);
+  if (rs.some(r => r.justMet)) confetti();
+  const fresh = rs.flatMap(r => r.medals);
+  if (fresh.length) setTimeout(() => announce(fresh), 800);
+  return {
+    text: rs.map(r => `${num(r.now.n)} ${r.c.name.toLowerCase()} hoy. ${r.justMet ? '¡Reto cumplido!' : r.now.met ? `Vas ${num(r.now.extra)} por encima del reto.` : `Te faltan ${num(r.now.left)}.`}`).join(' '),
+    mood: rs.every(r => r.now.met) ? 'proud' : 'happy', did: rs.map(r => r.did),
+  };
+}
+
 function sendChat(text) {
   text = text.trim();
   if (!text || ui.chatBusy) return;
+  // «10 flexiones para el reto»: se apunta al instante, con o sin Claude. En pleno entreno hay que nombrar el reto
+  const reps = CL.parseAdd(S, text, !!S.active?.started);
+  if (reps) { brunoReply(reply => logReps(reps, reply), text); return; }
   if (BR.enabled(S)) {
     brunoReply(async reply => {
       const hist = S.chat.filter(m => !m.pending).slice(-24);
@@ -2393,6 +2591,7 @@ const actions = {
     const d = defaultState();
     const wasProgram = !!S.program?.active;
     for (const k of ['levels', 'progress', 'struggle', 'levelUps', 'workouts', 'tests', 'analyses', 'xp', 'achievements', 'active', 'lastTemplate', 'program', 'photos', 'routines', 'activities']) S[k] = d[k];
+    S.challenges = CL.restart(S);
     PDB.forgetURLs(); PDB.clearPhotos().catch(() => { /* sin fotos */ }); // también las fotos del seguimiento visual
     if (wasProgram) PG.startProgram(S); // el programa vuelve a empezar desde la etapa 1
     if (S.mygym) { S.mygym.planned = {}; S.mygym.resetAt = new Date().toISOString(); } // no volver a traer entrenos de antes
@@ -2438,7 +2637,8 @@ const actions = {
   'mg-retry': () => { mg.wErr = null; rerender(); },
   'mg-start': () => {
     if (!mg.w) return;
-    S.active = { session: MGM.workoutToSession(mg.w), started: false, step: 0, phase: 'warmup' };
+    const mgs = MGM.workoutToSession(mg.w);
+    S.active = { session: { ...mgs, ...C.guidedParts(S, mgs.blocks) }, started: false, step: 0, phase: 'warmup' };
     persist();
     actions.begin();
   },
@@ -2488,7 +2688,7 @@ const actions = {
   resume: () => go('run'),
   pause: () => { persist(); go('home'); },
   routine: el => {
-    ui.routine = newRoutine(el.dataset.k === 'cooldown' ? COOLDOWN : MOBILITY, el.dataset.k);
+    ui.routine = newRoutine(el.dataset.k === 'cooldown' ? RT.partFor(S, 'cooldown') || ui.summary?.cooldown || COOLDOWN : MOBILITY, el.dataset.k);
     go('routine');
   },
   'r-start': () => {
@@ -2527,12 +2727,50 @@ const actions = {
   // Cambiar de pestaña no llena el botón «atrás» de pasos intermedios
   'prof-tab': el => {
     ui.profTab = el.dataset.v;
+    ui.chForm = null;
     ui.confirm = null;
     history.replaceState(null, '', `#/profile/${ui.profTab}`);
     rerender();
     window.scrollTo(0, 0);
     document.getElementById(`tab-${ui.profTab}`)?.focus({ preventScroll: true });
   },
+  'ch-free': () => { ui.chFree = true; rerender(); document.getElementById('ch-n')?.focus(); },
+  'ch-open': el => { ui.chOpen = el.dataset.id; ui.chFree = false; rerender(); document.querySelector('.ch-sheet [data-a="ch-close"]')?.focus({ preventScroll: true }); },
+  'ch-close': () => { const id = ui.chOpen; ui.chOpen = null; rerender(); [...document.querySelectorAll('[data-a="ch-open"]')].find(x => x.dataset.id === id)?.focus({ preventScroll: true }); },
+  'ch-quick': el => addReps(el.dataset.id, +el.dataset.n, { undo: true }),
+  'ch-add': el => addReps(el.dataset.id, +el.dataset.n, { k: el.dataset.k }),
+  'ch-del-add': el => {
+    const { id, k, i } = el.dataset;
+    const before = RT.planSnapshot(S), was = CL.day(CL.find(S, id), k);
+    const r = CL.removeAdd(S, id, +i, k);
+    persist(); rerender();
+    animateScene(was, r.now);
+    ui.undo = { before, after: RT.planSnapshot(S), t: null };
+    document.querySelectorAll('.toast').forEach(x => x.remove());
+    toast(`<div class="grow">−${num(was.adds[+i])} ${esc(r.c.name.toLowerCase())}</div><button class="btn ghost small" data-a="plan-undo">Deshacer</button>`);
+  },
+  // Del inicio (o de un día de la semana) a la ficha del reto, en el día que se estaba mirando
+  'ch-see': el => {
+    const k = el.dataset.k;
+    Object.assign(ui, { chOpen: null, day: null, chForm: null, confirm: null, chFix: false, chSel: el.dataset.id, chDay: k && k !== C.dayKey() ? k : null, chMonth: k ? k.slice(0, 7) : null });
+    go('profile/challenges');
+  },
+  'ch-sel': el => { Object.assign(ui, { chSel: el.dataset.id, chDay: null, chMonth: null, chFix: false }); rerender(); },
+  'ch-day': el => { const k = el.dataset.k; ui.chDay = k === C.dayKey() ? null : k; ui.chFix = false; rerender(); document.getElementById(`cal-${k}`)?.focus({ preventScroll: true }); document.querySelector('.ch-detail')?.scrollIntoView({ block: 'nearest' }); },
+  'ch-fix': () => { ui.chFix = !ui.chFix; rerender(); document.querySelector('.ch-fix')?.focus({ preventScroll: true }); },
+  'ch-month': el => { ui.chMonth = el.dataset.v; rerender(); },
+  'ch-new': () => { ui.chForm = { name: '', goal: '' }; rerender(); window.scrollTo(0, 0); },
+  'ch-edit': () => { const c = chSel(); ui.chForm = { id: c.id, name: c.name, goal: c.goal }; rerender(); window.scrollTo(0, 0); },
+  'ch-idea': el => { ui.chForm = { name: el.dataset.v, goal: +el.dataset.n }; rerender(); },
+  'ch-cancel': () => { ui.chForm = null; rerender(); },
+  'ch-del-ask': () => { ui.confirm = 'ch-del'; rerender(); },
+  'ch-del': () => {
+    const r = CL.remove(S, chSel().id);
+    Object.assign(ui, { confirm: null, chSel: null, chDay: null, chMonth: null });
+    persist(); rerender(); window.scrollTo(0, 0);
+    toast(esc(r.did));
+  },
+  'medals-of': el => { history.replaceState(null, '', `#/medals${el.dataset.v ? `/${el.dataset.v}` : ''}`); rerender(); },
   'act-del': el => changePlan(() => AC.remove(S, el.dataset.id)),
   'day-rest': el => changePlan(() => RT.setRest(S, el.dataset.k)),
   'plan-go': () => {
@@ -2871,6 +3109,15 @@ document.addEventListener('click', e => {
   if (fn) { e.preventDefault(); fn(el, e); }
 });
 
+// Formularios de los retos: valen el botón y la tecla Intro
+$app.addEventListener('submit', e => {
+  const f = e.target.closest('form[data-ch]');
+  if (!f) return;
+  e.preventDefault();
+  if (f.dataset.ch === 'add') addReps(f.dataset.id, +f.elements.n.value, { k: f.dataset.k });
+  else saveChallengeForm(f);
+});
+
 $app.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.test) {
@@ -2956,7 +3203,15 @@ function tickRoutine(R) {
   if (now >= R.endAt) { beep(); routineAdvance(R); }
 }
 
+// Medianoche con la app abierta: los retos empiezan de cero y cambia lo que toca hoy
+function newDay() {
+  const first = !ui.dayNow;
+  ui.dayNow = C.dayKey();
+  if (!first && S.profile && ((onChallenges() && !ui.chForm) || /^#\/(home)?$/.test(location.hash) || !location.hash)) rerender();
+}
+
 function tick() {
+  if (ui.dayNow !== C.dayKey()) newDay();
   if (location.hash.startsWith('#/routine')) return tickRoutine(ui.routine);
   const a = S.active;
   if (!a?.started || !location.hash.startsWith('#/run')) return;
@@ -2987,8 +3242,8 @@ setInterval(tick, 250);
 
 // ---------- Arranque ----------
 
-window.addEventListener('hashchange', () => { ui.day = null; render(); });
-window.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.day) actions['day-close'](); });
+window.addEventListener('hashchange', () => { ui.day = null; ui.chOpen = null; render(); });
+window.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (ui.day) actions['day-close'](); else if (ui.chOpen) actions['ch-close'](); });
 window.addEventListener('keydown', e => {
   const t = e.target.closest?.('.tabs [role="tab"]');
   if (!t || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;

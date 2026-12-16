@@ -1,4 +1,6 @@
 // Persistencia local. Todo vive en este dispositivo.
+import { defaults as defaultChallenges } from './challenges.js';
+
 const KEY = 'calistenia-coach-v1';
 
 export const defaultState = () => ({
@@ -13,6 +15,7 @@ export const defaultState = () => ({
   body: [],
   analyses: [],
   activities: [], // otros deportes contados en el chat (js/activities.js)
+  challenges: defaultChallenges(), // retos diarios (js/challenges.js)
   photos: [],     // seguimiento visual: { id, date, mode, shots: [{ pose, key }], weight }; las imágenes en IndexedDB
   xp: 0,
   achievements: {},

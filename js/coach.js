@@ -1,13 +1,14 @@
 // El cerebro del coach: adaptación de sesiones, progresión, logros, evaluaciones y broncas.
 import {
-  TRACKS, TRACK_ORDER, TEMPLATES, PAIN_SWAP, RECOVERY, EXTRA, FINISHERS, WARMUP, COOLDOWN,
+  TRACKS, TRACK_ORDER, TEMPLATES, PAIN_SWAP, RECOVERY, EXTRA, FINISHERS, VARIETY,
   MODES, ACHIEVEMENTS, RANKS, MSG, PAIN_ZONES, WEEKDAYS_LONG, GOALS, PHASES,
 } from './data.js';
 import { sessionTracks, checkStage, stageInfo, stalledGoals } from './program.js';
 import { sectionSteps, externalLoad, FEELING_LABEL } from './mygym-map.js';
 import { photoDue } from './photos.js';
-import { routineFor, itemToBlock } from './routines.js';
+import { routineFor, itemToBlock, partFor } from './routines.js';
 import * as AC from './activities.js';
+import { autoWarmup, autoCooldown } from './guided.js';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const dayKey = (d = new Date()) => {
@@ -82,15 +83,16 @@ function swapForPain(b, pains) {
   return null;
 }
 
-// Calentamiento según lo que se va a cargar
-function warmupFor(blocks) {
+// Calentamiento y estiramientos: los que puso el entrenador o, si no, unos según lo que se va a cargar,
+// que van rotando de un entreno a otro
+export function guidedParts(state, blocks, ck) {
   const tracks = new Set(blocks.map(b => b.track));
-  const warmup = [...WARMUP.general];
-  if (tracks.has('push') || tracks.has('handstand') || tracks.has('dips')) warmup.push(WARMUP.wrist);
-  if (tracks.has('pull') || tracks.has('dips')) warmup.push(WARMUP.scap);
-  if (tracks.has('handstand')) warmup.push(WARMUP.shoulder);
-  if (tracks.has('legs')) warmup.push(WARMUP.hips);
-  return warmup;
+  const turn = training(state).length, pains = ck?.pain || [];
+  const warmup = autoWarmup(tracks, turn, pains);
+  return {
+    warmup: partFor(state, 'warmup') || (ck?.time <= 20 ? warmup.slice(0, 4) : warmup),
+    cooldown: partFor(state, 'cooldown') || autoCooldown(tracks, turn, pains),
+  };
 }
 
 // Rutina acordada en el chat: se respeta tal cual; solo se cambian los ejercicios que cargan una zona con molestias.
@@ -117,11 +119,10 @@ function buildRoutineSession(state, routine, ck) {
     blocks.forEach(b => { b.rest = Math.min(b.rest, 60); });
     notes.push({ icon: '⏱️', text: 'Solo 20 minutos: superseries por parejas con descansos cortos.' });
   }
-  const warmup = warmupFor(blocks);
   return {
     id: uid(), createdAt: new Date().toISOString(), template: null, templateName: routine.title, title: routine.title,
     mode: 'coach', format: short ? 'superset' : 'normal', notes, cycle: cycleInfo(state),
-    warmup: short ? warmup.slice(0, 4) : warmup, blocks, cooldown: COOLDOWN, checkin: ck,
+    ...guidedParts(state, blocks, ck), blocks, checkin: ck,
   };
 }
 
@@ -362,14 +363,22 @@ export function buildSession(state, ck) {
     }
   }
 
+  // Un toque distinto cada día: no cuenta para subir de nivel, solo evita la monotonía
+  if (mode === 'standard' && cyc.week !== 4 && ck.time > 20 && h.count && !blocks.some(b => b.intent === 'extra' || b.intent === 'finisher')) {
+    const pool = VARIETY.filter(x => !(sore[x.region] >= 2) && !x.joints.some(j => pains.includes(j)));
+    if (pool.length) {
+      const v = pool[h.count % pool.length];
+      blocks.push({ ...makeBlock(v, null, 0, 'extra'), rest: 45, tag: 'Para variar' });
+      notes.push({ icon: '🎲', text: `Hoy cerramos con algo distinto: ${v.name.toLowerCase()}. Cambia en cada sesión, igual que el calentamiento y los estiramientos.` });
+    }
+  }
+
   // Referencias: lo que hiciste la última vez y tu récord
   blocks.forEach(b => { b.prev = lastPerf(state, b.exId, b.name); b.pr = state.prs?.[b.exId]?.best ?? null; });
 
-  const warmup = warmupFor(blocks);
-
   return {
     id: uid(), createdAt: new Date().toISOString(), template: tpl, templateName: TEMPLATES[tpl].name,
-    mode: mode, format, notes, cycle: cyc, warmup: ck.time <= 20 ? warmup.slice(0, 4) : warmup, blocks, cooldown: COOLDOWN, checkin: ck,
+    mode: mode, format, notes, cycle: cyc, ...guidedParts(state, blocks, ck), blocks, checkin: ck,
   };
 }
 

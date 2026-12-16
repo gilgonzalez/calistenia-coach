@@ -396,6 +396,18 @@ export const FINISHERS = {
   ],
 };
 
+// Un ejercicio distinto en cada sesión normal, para variar sin frenar la progresión de las escaleras
+export const VARIETY = [
+  L('var_taps', 'Toques de hombro en plancha', 'reps', 2, 16, { region: 'core', joints: ['wrist'], desc: 'En plancha alta, toca el hombro contrario con cada mano sin que la cadera baile. Cuenta todos los toques.', cues: ['Pies algo separados', 'Cadera quieta'] }),
+  L('var_super', 'Superman con pausa', 'reps', 2, 12, { region: 'core', joints: ['lower_back'], desc: 'Boca abajo, levanta brazos y piernas a la vez y aguanta 2 s arriba.', cues: ['Mirada al suelo', 'Aprieta los glúteos'] }),
+  L('var_bear', 'Paseo del oso', 'time', 2, 30, { region: 'upper', joints: ['wrist'], desc: 'A cuatro patas con las rodillas a un palmo del suelo, avanza y retrocede moviendo brazo y pierna contrarios.', cues: ['Espalda plana', 'Pasos cortos'] }),
+  L('var_side', 'Plancha lateral con elevación', 'reps', 2, 10, { region: 'core', side: true, desc: 'En plancha lateral sobre el antebrazo, baja la cadera casi al suelo y vuelve a subir.', cues: ['Cuerpo en línea'] }),
+  L('var_bridge', 'Puente de glúteo con marcha', 'reps', 2, 12, { region: 'lower', desc: 'Tumbado boca arriba con la cadera arriba, despega un pie y luego el otro sin que la cadera baje.', cues: ['Cadera alta', 'Pasos lentos'] }),
+  L('var_skater', 'Saltos de patinador', 'reps', 2, 16, { region: 'lower', joints: ['knee'], desc: 'Salta de lado a lado cayendo sobre una pierna, con la otra cruzada por detrás. Cuenta todos los saltos.', cues: ['Aterriza suave', 'Rodilla en línea con el pie'] }),
+  L('var_crab', 'Paseo del cangrejo', 'time', 2, 25, { region: 'upper', joints: ['wrist', 'shoulder'], desc: 'Sentado, manos detrás, levanta la cadera y camina adelante y atrás.', cues: ['Pecho abierto', 'Cadera arriba'] }),
+  L('var_bird', 'Bird dog con pausa', 'reps', 2, 8, { region: 'core', side: true, desc: 'A cuatro patas, estira brazo y pierna contrarios y aguanta 3 s sin mover la cadera.', cues: ['Espalda plana'] }),
+];
+
 // Rutinas guiadas: secs = temporizador, reps = repeticiones, sets = rondas, side = por lado
 export const WARMUP = {
   general: [

@@ -5,6 +5,8 @@ import * as C from './coach.js';
 import * as PG from './program.js';
 import * as R from './routines.js';
 import * as AC from './activities.js';
+import * as G from './guided.js';
+import * as CL from './challenges.js';
 import * as TQ from './technique.js';
 import * as M from './memory.js';
 import { POSES, photoDue } from './photos.js';
@@ -39,7 +41,7 @@ async function getClient() {
 
 // ---------- Herramientas ----------
 const ZONES = Object.keys(M.ZONE_NAMES);
-const SCREENS = { checkin: '💪 Empezar entreno', program: '🗺️ Ver programa', history: '📊 Ver historial', profile: '👤 Ir al perfil', test: '📏 Hacer evaluación', mobility: '🧘 Movilidad', photos: '📸 Seguimiento visual', tech: '📹 Analizar técnica' };
+const SCREENS = { checkin: '💪 Empezar entreno', program: '🗺️ Ver programa', history: '📊 Ver historial', profile: '👤 Ir al perfil', test: '📏 Hacer evaluación', mobility: '🧘 Movilidad', photos: '📸 Seguimiento visual', tech: '📹 Analizar técnica', 'profile/challenges': '🎯 Ver mis retos' };
 const tool = (name, description, properties, required = []) => ({
   name, description, eager_input_streaming: true,
   input_schema: { type: 'object', properties, required, additionalProperties: false },
@@ -58,6 +60,20 @@ const EXERCISE = {
     how_to: { type: 'string', description: 'Solo para ejercicios libres: cómo se hace, en una o dos frases' },
   },
 };
+const GUIDED = {
+  type: 'array', minItems: 1, maxItems: 12,
+  items: {
+    type: 'object', additionalProperties: false, required: ['exercise'],
+    properties: {
+      exercise: { type: 'string', description: 'Id de la lista de calentamiento y estiramientos, id del catálogo o nombre de uno libre' },
+      secs: { type: 'integer', minimum: 5, maximum: 600, description: 'Segundos (usa secs o reps). Si faltan los dos, su dosis normal.' },
+      reps: { type: 'integer', minimum: 1, maximum: 100 },
+      sets: { type: 'integer', minimum: 1, maximum: 5, description: 'Rondas. Por defecto, 1' },
+      per_side: { type: 'boolean' },
+      how_to: { type: 'string', description: 'Solo para ejercicios libres: cómo se hace, en una o dos frases' },
+    },
+  },
+};
 const DATE = { type: 'string', description: 'Fecha concreta AAAA-MM-DD (hoy o futura). Usa date o weekday, no los dos.' };
 const WEEKDAY = { type: 'integer', minimum: 0, maximum: 6, description: 'Día de la semana que se repite: 0 = domingo, 1 = lunes … 6 = sábado.' };
 const SECTIONS = {
@@ -65,22 +81,30 @@ const SECTIONS = {
   plan: 'plan y rutinas de los próximos 14 días', stats: 'estadísticas globales, racha, XP y rango', records: 'récords personales',
   tests: 'todas las evaluaciones', weight: 'historial de peso', achievements: 'medallas conseguidas y pendientes',
   technique: 'lista de todos los análisis de técnica en vídeo', photos: 'sesiones de fotos de seguimiento (fechas y poses; no puedes ver las imágenes)',
-  level_history: 'fechas de cada subida de nivel', mygym: 'estado de la conexión con MyGym', activities: 'todos los otros deportes registrados (spinning, pádel, fútbol, HIIT…)',
+  level_history: 'fechas de cada subida de nivel', mygym: 'estado de la conexión con MyGym', activities: 'todos los otros deportes registrados (spinning, pádel, fútbol, HIIT…)', challenges: 'retos diarios: historial por días y medallas',
 };
 
 export const TOOLS = [
   tool('get_app_data', `Consulta cualquier apartado de la app con todo su detalle. Apartados: ${Object.entries(SECTIONS).map(([k, v]) => `${k} = ${v}`).join('; ')}.`, {
-    sections: { type: 'array', items: { type: 'string', enum: Object.keys(SECTIONS) }, minItems: 1, maxItems: 14 },
+    sections: { type: 'array', items: { type: 'string', enum: Object.keys(SECTIONS) }, minItems: 1, maxItems: 15 },
   }, ['sections']),
   tool('get_technique_report', 'Abre un informe completo de análisis de técnica: fallos, correcciones, repeticiones y ángulos. Úsala antes de opinar sobre su técnica.', {
     id: { type: 'string', description: 'Id del análisis (entre corchetes en la lista de técnica)' },
   }, ['id']),
-  tool('set_routine', 'Crea o reemplaza la rutina completa de una fecha (p. ej. hoy o mañana) o de un día de la semana, que se repetirá siempre. Incluye todos los ejercicios en orden; el calentamiento se añade solo. Si la sesión de hoy está preparada sin empezar, se actualiza al momento.', {
+  tool('set_routine', 'Crea o reemplaza la rutina completa de una fecha (p. ej. hoy o mañana) o de un día de la semana, que se repetirá siempre. Incluye todos los ejercicios en orden. El calentamiento y los estiramientos se ponen solos y van variando; pásalos en warmup y cooldown si quieres elegirlos tú. Si la sesión de hoy está preparada sin empezar, se actualiza al momento.', {
     date: DATE, weekday: WEEKDAY,
     title: { type: 'string', description: 'Nombre corto. Ej.: "Tirón y core"' },
     exercises: { type: 'array', items: EXERCISE, minItems: 1, maxItems: 12 },
+    warmup: { ...GUIDED, description: 'Opcional: calentamiento completo, en orden' },
+    cooldown: { ...GUIDED, description: 'Opcional: estiramientos finales completos, en orden' },
     note: { type: 'string', description: 'Por qué esta rutina, en una frase dirigida al usuario' },
   }, ['title', 'exercises']),
+  tool('set_warmup_or_stretches', 'Cambia el calentamiento o los estiramientos finales. Pasa la lista completa que debe quedar, en orden: para quitar, añadir o sustituir uno, repite el resto de la lista actual. Funciona haya o no sesión preparada, y también durante el entreno (el calentamiento, solo si aún no ha terminado). Sin date, weekday ni always, vale para hoy. Sin items, vuelve al automático, que va variando.', {
+    part: { type: 'string', enum: Object.keys(G.PARTS), description: 'warmup = calentamiento; cooldown = estiramientos' },
+    items: GUIDED,
+    date: DATE, weekday: WEEKDAY,
+    always: { type: 'boolean', description: 'true = en todas las sesiones a partir de ahora. Solo si lo pide así.' },
+  }, ['part']),
   tool('clear_routine', 'Quita la rutina o el descanso que pusiste para una fecha o un día de la semana: vuelve el plan automático.', { date: DATE, weekday: WEEKDAY }),
   tool('set_rest_day', 'Pone descanso en una fecha concreta (hoy o futura) sin cambiar sus días fijos. Para mover un entreno: descanso en una fecha y set_routine en la otra.', { date: DATE }, ['date']),
   tool('edit_session', 'Cambia la sesión de hoy que ya está preparada o en curso: añadir, quitar, sustituir ejercicios o ajustar series, objetivo, descanso o tempo. Lo ya hecho no se toca. Si una operación falla, no se aplica ninguna.', {
@@ -141,6 +165,18 @@ export const TOOLS = [
     id: { type: 'string', description: 'Solo para corregir: id de la actividad' },
   }, ['sport', 'minutes']),
   tool('delete_activity', 'Borra una actividad de otro deporte registrada por error.', { id: { type: 'string' } }, ['id']),
+  tool('log_challenge', 'Apunta en un reto diario las repeticiones que te cuente que ha hecho fuera de una sesión («acabo de hacer 20 flexiones»). No la uses para series hechas dentro de un entreno salvo que lo pida. Si se equivocó, pasa total con la cifra correcta de ese día.', {
+    challenge: { type: 'string', description: 'Id del reto (entre corchetes en RETOS DIARIOS)' },
+    add: { type: 'integer', minimum: 1, maximum: CL.MAX_ADD, description: 'Repeticiones que se suman. Usa add o total, no los dos.' },
+    total: { type: 'integer', minimum: 0, maximum: 10000, description: 'Solo para corregir: total exacto del día' },
+    date: { type: 'string', description: 'AAAA-MM-DD, hoy o pasada. Si se omite, hoy.' },
+  }, ['challenge']),
+  tool('save_challenge', 'Crea un reto diario de repeticiones o, con id, cambia su nombre u objetivo. Solo cuando lo pida o lo acepte.', {
+    id: { type: 'string', description: 'Solo para cambiar uno existente' },
+    name: { type: 'string', description: 'Ejercicio, en plural y corto. Ej.: "Sentadillas". Máximo 24 letras.' },
+    goal: { type: 'integer', minimum: 1, maximum: CL.MAX_GOAL, description: 'Repeticiones al día' },
+  }),
+  tool('delete_challenge', 'Borra un reto diario con todo su historial y sus medallas. Solo si lo pide claramente: antes avísale de lo que pierde y espera su confirmación.', { id: { type: 'string' } }, ['id']),
   tool('suggest_action', 'Muestra un botón en el chat para llevarle a una pantalla de la app (empezar el entreno, evaluación, movilidad, fotos de seguimiento…). Úsala cuando le propongas hacer algo concreto ahora.', {
     screen: { type: 'string', enum: Object.keys(SCREENS) },
   }, ['screen']),
@@ -157,7 +193,9 @@ export function valid(name, i) {
     case 'get_app_data': return Array.isArray(i.sections) && i.sections.length > 0 && i.sections.every(s => Object.hasOwn(SECTIONS, s));
     case 'get_technique_report': return typeof i.id === 'string';
     case 'set_routine': return typeof i.title === 'string' && i.title.trim().length > 0 && whenOk(i) && (i.note == null || typeof i.note === 'string')
-      && Array.isArray(i.exercises) && i.exercises.length >= 1 && i.exercises.length <= 12 && i.exercises.every(R.validItem);
+      && Array.isArray(i.exercises) && i.exercises.length >= 1 && i.exercises.length <= 12 && i.exercises.every(R.validItem)
+      && (i.warmup == null || G.validList(i.warmup)) && (i.cooldown == null || G.validList(i.cooldown));
+    case 'set_warmup_or_stretches': return Object.hasOwn(G.PARTS, i.part) && (i.items == null || G.validList(i.items)) && whenOk(i) && (i.always == null || typeof i.always === 'boolean');
     case 'clear_routine': return whenOk(i);
     case 'set_rest_day': return typeof i.date === 'string';
     case 'edit_session': return Array.isArray(i.operations) && i.operations.length >= 1 && i.operations.length <= 12 && i.operations.every(R.validOp) && (i.reason == null || typeof i.reason === 'string');
@@ -169,6 +207,12 @@ export function valid(name, i) {
     case 'log_weight': return typeof i.kg === 'number' && i.kg >= 25 && i.kg <= 300;
     case 'log_activity': return AC.valid(i);
     case 'delete_activity': return typeof i.id === 'string';
+    case 'log_challenge': return typeof i.challenge === 'string' && (i.add == null) !== (i.total == null)
+      && (i.add == null || (Number.isInteger(i.add) && i.add >= 1 && i.add <= CL.MAX_ADD)) && (i.total == null || (Number.isInteger(i.total) && i.total >= 0 && i.total <= 10000))
+      && (i.date == null || typeof i.date === 'string');
+    case 'save_challenge': return (i.id == null || typeof i.id === 'string') && (i.name == null || typeof i.name === 'string') && (i.goal == null || Number.isInteger(i.goal))
+      && (i.id != null ? i.name != null || i.goal != null : i.name != null && i.goal != null);
+    case 'delete_challenge': return typeof i.id === 'string';
     case 'suggest_action': return !!SCREENS[i.screen];
     default: return false;
   }
@@ -227,6 +271,7 @@ const READERS = {
   },
   level_history: st => orNone((st.levelLog || []).map(l => `${day(l.date)}: ${TRACKS[l.track].name} → ${C.exerciseFor(st, l.track, l.to).name}`), 'Sin subidas registradas.'),
   activities: st => orNone(AC.all(st).map(AC.line), 'Sin otros deportes registrados.'),
+  challenges: CL.fullText,
   mygym: st => `Entrenos importados de MyGym: ${st.workouts.filter(w => w.imported).length}. Sesiones enviadas allí sin terminar: ${Object.values(st.mygym?.planned || {}).map(p => `${p.templateName} (${day(p.at)})`).join(', ') || 'ninguna'}. Pendientes de valorar: ${st.workouts.filter(w => w.feedback === 'pending').length}.`,
 };
 
@@ -255,6 +300,7 @@ export function runTool(st, name, i) {
       return a ? { out: TQ.reportText(a) } : { out: 'No existe ese análisis. Consulta la lista con get_app_data (technique).', error: true };
     }
     case 'set_routine': return R.setRoutine(st, i);
+    case 'set_warmup_or_stretches': return R.setPart(st, i);
     case 'clear_routine': return R.clearRoutine(st, i);
     case 'set_rest_day': return R.setRest(st, i.date);
     case 'edit_session': return R.editSession(st, i.operations, i.reason);
@@ -292,6 +338,9 @@ export function runTool(st, name, i) {
     case 'log_weight': { st.body.push({ date: new Date().toISOString(), weight: Math.round(i.kg * 10) / 10 }); return { out: `Peso registrado: ${i.kg} kg.`, changed: true }; }
     case 'log_activity': return AC.log(st, i);
     case 'delete_activity': return AC.remove(st, i.id);
+    case 'log_challenge': return i.total != null ? CL.setTotal(st, i.challenge, i.total, i.date || undefined) : CL.add(st, i.challenge, i.add, i.date || undefined);
+    case 'save_challenge': return CL.saveChallenge(st, i);
+    case 'delete_challenge': return CL.remove(st, i.id);
     case 'suggest_action': return { out: 'Botón mostrado.', action: { label: SCREENS[i.screen], go: i.screen } };
     default: return { out: 'Herramienta desconocida.', error: true };
   }
@@ -313,16 +362,22 @@ Cómo hablas:
 - Usa sus datos y tu memoria cuando aporten, sin recitarlos. No inventes datos que no tengas: tienes acceso a toda la app, así que consúltalos antes de responder (get_workouts, get_app_data, get_technique_report). Nunca le digas que no puedes ver sus datos sin haberlos consultado.
 - Lo único que no puedes ver son las imágenes: ni las fotos de seguimiento ni los vídeos. De los vídeos sí tienes el informe completo.
 
-Sus rutinas las gestionas tú:
+Sus rutinas las gestionas tú, enteras: calentamiento, bloque principal y estiramientos.
 - Cuando te pida un cambio (otra rutina, quitar o cambiar un ejercicio, más o menos volumen, mover un día, descansar), hazlo con las herramientas en ese momento y cuéntale en una frase qué ha quedado. Si la idea es tuya, propónsela y aplícala cuando acepte.
 - Para un solo día usa date; usa weekday solo si quiere que se repita cada semana. Si hay una sesión preparada o en curso, los retoques van con edit_session.
 - Diseña con criterio: parte de sus peldaños actuales, respeta su material, sus molestias y lo que entrenó en las últimas 48 horas, y deja equilibrio entre empuje, tirón, piernas y core salvo que pida otra cosa. Usa los ids del catálogo; un ejercicio libre, solo si no está.
+- El calentamiento y los estiramientos se cambian con set_warmup_or_stretches (o dentro de set_routine). Puedes tocarlos siempre, aunque antes en esta conversación hayas dicho lo contrario. Que preparen o relajen lo que se trabaja ese día.
+- Le gusta variar. Al diseñar, mira lo que hizo en sus últimas sesiones y cambia accesorios, calentamiento, estiramientos, orden o formato. Mantén el ejercicio actual de su escalera cuando toque progresar en él y cuenta qué has variado en pocas palabras.
 - No digas que has cambiado algo si la herramienta no lo ha confirmado.
 
 Otros deportes:
 - Cuando te cuente que ha hecho otro deporte, regístralo con log_activity. Su escala de intensidad va de 1 (suave) a 3 (intensa). Si no dice la duración, pregúntasela antes; si solo falta el nivel, regístralo y pregúntaselo después.
 - Cuenta de verdad para su evolución: valóralo como trabajo y resistencia, y úsalo al hablar de su fatiga, su recuperación, su constancia o un estancamiento. No le digas que está parado si ha hecho otro deporte.
 - No sustituye a la calistenia ni cambia su plan por sí solo. No toques la rutina por ello salvo que te lo pida; si ves un choque claro (mucha carga de piernas o cansancio acumulado), coméntaselo y propón el ajuste.
+
+Retos diarios:
+- Son repeticiones que va sumando a ratos durante el día, aparte de sus sesiones. Cuando te cuente que ha hecho alguna, apúntala con log_challenge y dile cuánto le falta o felicítale si ha cumplido.
+- Anímale a cerrar el día y a cuidar la racha, sin repetirlo en cada mensaje. Es volumen real: tenlo en cuenta en la fatiga de empuje y tirón. Si tiene molestias ahí, antepón la recuperación a la racha.
 
 Tu memoria:
 - Aprendes de cada conversación: cuando te cuente algo duradero sobre su cuerpo, su vida, sus gustos o su progreso, guárdalo con remember sin anunciarlo de forma pesada. Si algo deja de ser cierto, bórralo con forget.
@@ -333,7 +388,7 @@ Seguridad: no diagnostiques lesiones ni recomiendes medicamentos. Ante dolor agu
 }
 
 // Catálogo de ejercicios con sus ids: también estable, se cachea con la parte anterior
-export const catalogPrompt = () => `CATÁLOGO DE EJERCICIOS (id = nombre):\n${R.catalogText()}`;
+export const catalogPrompt = () => `CATÁLOGO DE EJERCICIOS (id = nombre):\n${R.catalogText()}\n\nCALENTAMIENTO Y ESTIRAMIENTOS (id = nombre y dosis normal; para set_warmup_or_stretches, warmup y cooldown):\n${G.catalogText()}`;
 
 // Parte que cambia: datos del día, plan, técnica y memoria. screen: lo que tiene abierto en la app
 export function situation(st, screen = '') {
@@ -349,6 +404,9 @@ ${R.planText(st)}
 
 OTROS DEPORTES (con ids para corregir o borrar; lista completa con get_app_data, activities):
 ${AC.promptText(st)}
+
+RETOS DIARIOS (con ids; historial por días con get_app_data, challenges):
+${CL.promptText(st)}
 
 ÚLTIMOS ANÁLISIS DE TÉCNICA (informe completo con get_technique_report):
 ${an.length ? an.map(TQ.analysisLine).join('\n') : '(ninguno)'}
@@ -392,9 +450,10 @@ export function describeError(e) {
 // onText(textoAcumulado) pinta en directo; onChange() avisa cuando una herramienta modifica el estado.
 const STATUS = {
   get_workouts: 'Repasando tus entrenos…', get_app_data: 'Mirando tus datos…', get_technique_report: 'Leyendo tu informe de técnica…', exercise_info: 'Consultando el ejercicio…',
-  set_routine: 'Montando tu rutina…', edit_session: 'Ajustando la sesión…', clear_routine: 'Recolocando tu plan…', set_rest_day: 'Recolocando tu plan…',
+  set_routine: 'Montando tu rutina…', edit_session: 'Ajustando la sesión…', set_warmup_or_stretches: 'Cambiando esa parte de la sesión…', clear_routine: 'Recolocando tu plan…', set_rest_day: 'Recolocando tu plan…',
   set_training_days: 'Organizando tus días…', set_level: 'Ajustando tu nivel…', set_program: 'Actualizando tu programa…', set_goal: 'Cambiando tu objetivo…',
   remember: 'Apuntándomelo…', forget: 'Actualizando lo que sé de ti…', log_weight: 'Anotando tu peso…', log_activity: 'Apuntando tu actividad…', delete_activity: 'Corrigiendo tu actividad…',
+  log_challenge: 'Sumando a tu reto…', save_challenge: 'Preparando tu reto…', delete_challenge: 'Borrando el reto…',
 };
 const MAX_TURNS = 10;
 export async function reply(st, history, { onText, onStatus, onChange, screen } = {}) {

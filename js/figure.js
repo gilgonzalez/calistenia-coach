@@ -104,7 +104,63 @@ export const PROPS = {
   },
 };
 
+// ---------- Dominadas: vista de espaldas ----------
+// Las manos quedan fijas en la barra y los brazos se calculan en cada fotograma, así el agarre no resbala.
+// Pose: { back: 1, y: altura de los hombros, up: hombros encogidos hacia las orejas, g: medio agarre, dx: desplazamiento lateral }
+export const BACKVB = [-6, 4, 212, 171];
+const BACK = { bar: 30, sho: 15.5, ua: 22, fa: 21 };
+// Segmento con volumen: r1 y r2 son los radios en cada extremo
+function limb(a, r1, b, r2, cls) {
+  const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const u = [-(b[1] - a[1]) / d, (b[0] - a[0]) / d];
+  const at = (p, r) => pt([p[0] + u[0] * r, p[1] + u[1] * r]);
+  return `<path class="${cls}" d="M${at(a, r1)}L${at(b, r2)}A${r2} ${r2} 0 0 0 ${at(b, -r2)}L${at(a, -r1)}A${r1} ${r1} 0 0 0 ${at(a, r1)}Z"/>`;
+}
+const backUp = p => Math.min(1, Math.max(0, (70 - p.y) / 34)); // 0 colgado, 1 arriba
+export function backArm(p, s) { // s: 1 derecha, -1 izquierda
+  const { bar, ua, fa } = BACK, cx = 100 + p.dx;
+  const sho = [cx + s * BACK.sho, p.y - p.up], hand = [100 + s * p.g, bar];
+  const dx = hand[0] - sho[0], dy = hand[1] - sho[1], real = Math.hypot(dx, dy), d = Math.min(real, ua + fa - 0.05);
+  const m = (ua * ua - fa * fa + d * d) / (2 * d), h = Math.sqrt(Math.max(0, ua * ua - m * m));
+  const elbow = [sho[0] + (dx * m - s * dy * h) / real, sho[1] + (dy * m + s * dx * h) / real];
+  // Arriba los codos acaban pegados al cuerpo, bajo la mano; el brazo que queda abierto (arquero) no
+  const w = backUp(p) * Math.min(1, Math.max(0, (30 - Math.abs(dx)) / 12));
+  return { sho, hand, elbow: [lerp(elbow[0], hand[0] + s * 1.5, w), lerp(elbow[1], Math.max(bar, sho[1]) + 17, w)] };
+}
+function bodyBack(p) {
+  const { bar } = BACK, { y, up } = p, cx = 100 + p.dx;
+  const k = backUp(p);
+  const both = f => f(-1) + f(1);
+  const X = (s, v) => n(cx + s * v), Y = v => n(y + v);
+  const lat = 15.5 + 2.5 * k;
+  const side = (s, pts) => pts.map(([a, b]) => `${X(s, a)} ${Y(b)}`).join(' ');
+  const post = s => line([100 + s * 74, bar], [100 + s * 74, 176], 'fp-post');
+  const legs = s => {
+    const hip = [cx + s * 5.6, y + 41], knee = [cx + s * 6.6, y + 67 - 4 * k], ank = [cx - s * 2.6, y + 90 - 7 * k];
+    return limb(knee, 4.7, ank, 2.9, 'f-skin') + limb([ank[0] - s * 0.6, ank[1] + 1], 3.4, [ank[0] - s * 2.2, ank[1] + 7], 3, 'f-shoe')
+      + limb(hip, 6.6, knee, 4.8, 'f-skin') + limb(hip, 7.2, [(hip[0] + knee[0] * 1.3) / 2.3, (hip[1] + knee[1] * 1.3) / 2.3], 6.5, 'f-short');
+  };
+  const arm = s => {
+    const a = backArm(p, s);
+    return limb(a.elbow, 4.3, a.hand, 2.9, 'f-skin') + limb(a.sho, 5.7, a.elbow, 4.2, 'f-skin')
+      + `<circle class="f-skin" cx="${n(a.sho[0])}" cy="${n(a.sho[1] + 0.5)}" r="6.4"/><rect class="f-skin" x="${n(a.hand[0] - 4.2)}" y="${bar - 4}" width="8.4" height="8.6" rx="3.6"/>`
+      + [-1.4, 1.4].map(q => `<path class="f-ink" d="M${n(a.hand[0] + q)} ${bar - 2.2}v3.6"/>`).join('');
+  };
+  // Espalda en V: trapecio y hombros en piel, camiseta de tirantes encima
+  const skin = `M${X(-1, 4)} ${Y(-9)}C${side(-1, [[5, -4], [10, -4 - up], [16, -4 - up]])}C${side(-1, [[20, 4], [lat, 8], [lat, 14]])}L${X(-1, 9)} ${Y(36)}H${X(1, 9)}L${X(1, lat)} ${Y(14)}C${side(1, [[lat, 8], [20, 4], [16, -4 - up]])}C${side(1, [[10, -4 - up], [5, -4], [4, -9]])}Z`;
+  const shirt = `M${X(-1, 10.5)} ${Y(-4 - up * 0.5)}C${side(-1, [[9, 5], [11, 9], [lat + 0.4, 12]])}C${side(-1, [[lat, 20], [9.5, 27], [9.6, 39]])}Q${X(1, 0)} ${Y(42)} ${X(1, 9.6)} ${Y(39)}C${side(1, [[9.5, 27], [lat, 20], [lat + 0.4, 12]])}C${side(1, [[11, 9], [9, 5], [10.5, -4 - up * 0.5]])}L${X(1, 5.5)} ${Y(-4)}Q${X(1, 0)} ${Y(7)} ${X(-1, 5.5)} ${Y(-4)}Z`;
+  const blade = s => `<path class="f-ink" d="M${side(s, [[8 - 3 * k, 8]])}Q${side(s, [[3.4 - 1.2 * k, 14], [7.5 - 2 * k, 20]])}"/>`;
+  const hy = y - 16.5;
+  return `<g class="fp fp-bar">${both(post)}${line([22, bar], [178, bar], 'fp-rod')}</g>`
+    + both(legs) + `<path class="f-skin" d="${skin}"/>` + both(arm) + `<path class="f-shirt" d="${shirt}"/>`
+    + both(blade) + `<path class="f-ink" d="M${X(1, 0)} ${Y(9)}V${Y(34)}"/>`
+    + both(s => `<circle class="f-skin" cx="${X(s, 8)}" cy="${n(hy + 1.5)}" r="2"/>`)
+    + `<ellipse class="f-skin" cx="${n(cx)}" cy="${n(hy + 1)}" rx="7.8" ry="9.2"/>`
+    + `<path class="f-hair" d="M${X(-1, 8.2)} ${n(hy + 1)}C${X(-1, 9.4)} ${n(hy - 13.5)} ${X(1, 9.4)} ${n(hy - 13.5)} ${X(1, 8.2)} ${n(hy + 1)}L${X(1, 6)} ${n(hy + 4.5)}Q${n(cx)} ${n(hy + 6.5)} ${X(-1, 6)} ${n(hy + 4.5)}Z"/>`;
+}
+
 function body(p, props) {
+  if (p.back) return bodyBack(p);
   const J = joints(p);
   const arm = i => `<path class="${i ? 'f-far' : 'f-near'} f-limb" d="M${pt(J.sho)}L${pt(J.elbow[i])}L${pt(J.hand[i])}"/>`;
   const leg = i => `<path class="${i ? 'f-far' : 'f-near'} f-limb" d="M${pt(J.hip)}L${pt(J.knee[i])}L${pt(J.ankle[i])}L${pt(J.toe[i])}"/>`;
@@ -124,6 +180,7 @@ const lerpAng = (a, b, k) => {
 };
 
 export function poseAt(a, b, k) {
+  if (a.back) return Object.fromEntries(Object.keys(a).map(key => [key, lerp(a[key], b[key], k)]));
   const out = { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), t: lerpAng(a.t, b.t, k) };
   if (a.h != null || b.h != null) out.h = lerpAng(a.h ?? a.t, b.h ?? b.t, k);
   for (const key of ['ua', 'fa', 'th', 'sh', 'ft']) {
@@ -140,7 +197,7 @@ export function figureSVG(spec, { size, animate = false, cls = '' } = {}) {
   const anim = animate && spec.b;
   const vb = spec.vb || [0, 0, 200, 160];
   const dims = size ? ` width="${size}" height="${Math.round((size * vb[3]) / vb[2])}"` : '';
-  return `<svg class="fig ${cls}" viewBox="${vb.join(' ')}"${dims} role="img" aria-hidden="true"${anim ? ` data-pose-a="${attr(spec.a)}" data-pose-b="${attr(spec.b)}" data-props="${attr(spec.props || [])}"` : ''}><g class="f-scene">${body(spec.a, spec.props)}</g></svg>`;
+  return `<svg class="fig ${spec.a.back ? 'fig-back ' : ''}${cls}" viewBox="${vb.join(' ')}"${dims} role="img" aria-hidden="true"${anim ? ` data-pose-a="${attr(spec.a)}" data-pose-b="${attr(spec.b)}" data-props="${attr(spec.props || [])}"` : ''}><g class="f-scene">${body(spec.a, spec.props)}</g></svg>`;
 }
 
 // Anima todas las figuras con pose b dentro de root. Se detiene sola cuando la figura sale del DOM.

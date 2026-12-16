@@ -1,8 +1,9 @@
 // Rutinas que el entrenador diseña desde el chat: para un día de la semana (se repite) o una fecha concreta.
 // También edita la sesión que ya está preparada o en curso. Lógica pura, sin DOM.
-import { TRACKS, TRACK_ORDER, EXTRA, FINISHERS, RECOVERY, PAIN_SWAP, EQUIP_LABEL, WEEKDAYS_LONG } from './data.js';
+import { TRACKS, TRACK_ORDER, EXTRA, FINISHERS, VARIETY, RECOVERY, PAIN_SWAP, EQUIP_LABEL, WEEKDAYS_LONG } from './data.js';
 import * as C from './coach.js';
 import { applyMemory } from './memory.js';
+import * as G from './guided.js';
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 export const store = st => {
@@ -22,7 +23,7 @@ export function catalog() {
     add(l, { track: t, level: i });
     if (l.alt) add({ ...l, ...l.alt, equip: null }, { track: t, level: i });
   });
-  for (const x of [...Object.values(EXTRA), ...Object.values(FINISHERS).flat(), ...Object.values(RECOVERY).flat()]) add(x);
+  for (const x of [...Object.values(EXTRA), ...Object.values(FINISHERS).flat(), ...VARIETY, ...Object.values(RECOVERY).flat()]) add(x);
   for (const zone of Object.values(PAIN_SWAP)) for (const x of Object.values(zone)) if (!x.mod) add(x);
   return byId;
 }
@@ -76,7 +77,7 @@ export const cardItem = x => { const e = findExact(x.exercise.trim()), t = itemT
 
 // ---------- Deshacer ----------
 // Todo lo que un cambio de plan puede tocar, para poder dejarlo exactamente como estaba
-const PLAN_KEYS = ['routines', 'active', 'levels', 'progress', 'struggle', 'program', 'activities'];
+const PLAN_KEYS = ['routines', 'active', 'levels', 'progress', 'struggle', 'program', 'activities', 'challenges'];
 export const planSnapshot = st => JSON.stringify([PLAN_KEYS.map(k => st[k] ?? null), st.profile.trainingDays, st.profile.goal ?? null]);
 export function restorePlan(st, snap) {
   const [vals, days, goal] = JSON.parse(snap);
@@ -91,6 +92,20 @@ export function routineFor(st, d = new Date()) {
   if (!r) return null;
   return r.dates?.[C.dayKey(d)] || r.week?.[new Date(d).getDay()] || null;
 }
+
+// Calentamiento o estiramientos puestos por el entrenador para ese día. Manda lo más concreto:
+// la fecha, después el día de la semana y, si no, los de siempre. null = automático
+export function partFor(st, part, d = new Date()) {
+  const r = st.routines, k = C.dayKey(d), dow = new Date(d).getDay();
+  const list = r?.dates?.[k]?.[part] || r?.parts?.dates?.[k]?.[part] || (r?.dates?.[k] ? null : r?.week?.[dow]?.[part]) || r?.parts?.week?.[dow]?.[part] || r?.parts?.always?.[part];
+  return list?.length ? list.map(x => ({ ...x })) : null;
+}
+function partsStore(st) {
+  const R = store(st);
+  R.parts = { dates: {}, week: {}, always: {}, ...R.parts };
+  return R.parts;
+}
+const partCard = (part, list) => list.map(it => ({ id: null, icon: G.PARTS[part].icon, name: it.name, dose: G.dose(it) }));
 
 export const validDate = s => {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -119,13 +134,15 @@ function refreshPrepared(st) {
 }
 const liveWarning = st => (st.active?.started ? ' Ahora mismo hay un entreno en curso y no ha cambiado: para tocarlo usa edit_session.' : '');
 
-export function setRoutine(st, { date, weekday, title, exercises, note }) {
+export function setRoutine(st, { date, weekday, title, exercises, note, warmup, cooldown }) {
   const w = { date, weekday };
   const err = whenError(w);
   if (err) return { out: err, error: true };
   const R = store(st);
   for (const k of Object.keys(R.dates)) if (C.daysBetween(k, C.dayKey()) > 60) delete R.dates[k];
   const routine = { title: title.trim().slice(0, 60), items: exercises, note: (note || '').slice(0, 240), at: new Date().toISOString() };
+  if (warmup) routine.warmup = warmup.map(x => G.toItem(x, findExact));
+  if (cooldown) routine.cooldown = cooldown.map(x => G.toItem(x, findExact));
   let extra = '';
   if (date) R.dates[date] = routine;
   else {
@@ -139,9 +156,9 @@ export function setRoutine(st, { date, weekday, title, exercises, note }) {
   if (affectsToday(w)) extra += refreshPrepared(st) + liveWarning(st);
   const free = exercises.filter(x => !findExact(x.exercise.trim())).map(x => x.exercise);
   return {
-    out: `Rutina «${routine.title}» guardada para ${label(w)}: ${exercises.map(itemText).join(', ')}.${free.length ? ` Fuera del catálogo (se guardan como ejercicio libre): ${free.join(', ')}.` : ''}${gearWarning(st, exercises)}${extra}`,
+    out: `Rutina «${routine.title}» guardada para ${label(w)}: ${exercises.map(itemText).join(', ')}.${Object.keys(G.PARTS).map(p => ` ${G.PARTS[p].name}: ${routine[p] ? G.listText(routine[p]) : 'automático'}.`).join('')}${free.length ? ` Fuera del catálogo (se guardan como ejercicio libre): ${free.join(', ')}.` : ''}${gearWarning(st, exercises)}${extra}`,
     changed: true, did: `Rutina «${routine.title}» para ${human(w)}`,
-    card: { title: routine.title, when: human(w), note: routine.note, today: affectsToday(w) && routineFor(st) === routine, items: exercises.map(cardItem) },
+    card: { title: routine.title, when: human(w), note: routine.note, today: affectsToday(w) && routineFor(st) === routine, items: [...partCard('warmup', routine.warmup || []), ...exercises.map(cardItem), ...partCard('cooldown', routine.cooldown || [])] },
   };
 }
 
@@ -163,9 +180,47 @@ export function clearRoutine(st, { date, weekday }) {
   if (err) return { out: err, error: true };
   const R = store(st);
   const box = date ? R.dates : R.week, k = date ?? weekday;
-  if (!box[k]) return { out: `No hay nada puesto para ${label(w)}.`, error: true };
+  const parts = partsStore(st)[date ? 'dates' : 'week'];
+  if (!box[k] && !parts[k]) return { out: `No hay nada puesto para ${label(w)}.`, error: true };
   delete box[k];
+  delete parts[k];
   return { out: `Quitado lo de ${label(w)}: vuelve el plan normal.${affectsToday(w) ? refreshPrepared(st) + liveWarning(st) : ''}`, changed: true, did: `Vuelve el plan normal para ${human(w)}` };
+}
+
+// ---------- Calentamiento y estiramientos ----------
+// items sin definir = volver al automático. Sin fecha ni día, vale para hoy; always, para todas las sesiones.
+export function setPart(st, { part, items, date, weekday, always }) {
+  if (always && (date != null || weekday != null)) return { out: 'Usa always, date o weekday: solo uno.', error: true };
+  const w = always ? {} : date == null && weekday == null ? { date: C.dayKey() } : { date, weekday };
+  if (!always) { const err = whenError(w); if (err) return { out: err, error: true }; }
+  const P = G.PARTS[part], a = st.active;
+  // Con el entreno en marcha, el calentamiento solo se puede cambiar mientras no haya acabado
+  const late = part === 'warmup' && !!a?.started && a.phase !== 'warmup';
+  const today = (always || affectsToday(w)) && !late;
+  if (late && w.date === C.dayKey()) return { out: 'El calentamiento de hoy ya está hecho.', error: true };
+  const list = items?.map(x => G.toItem(x, findExact));
+  const R = store(st), parts = partsStore(st);
+  for (const k of Object.keys(parts.dates)) if (k < C.dayKey()) delete parts.dates[k];
+  if (always) { if (list) parts.always[part] = list; else delete parts.always[part]; }
+  else {
+    // Si ese día ya tiene rutina, va dentro de ella
+    const k = w.date ?? w.weekday, routine = (w.date ? R.dates : R.week)[k], own = w.date ? parts.dates : parts.week;
+    if (own[k]) delete own[k][part];
+    if (routine?.items) { if (list) routine[part] = list; else delete routine[part]; }
+    else if (list) own[k] = { ...own[k], [part]: list };
+  }
+  let extra = '';
+  if (today && a) {
+    a.session[part] = C.guidedParts(st, a.session.blocks, a.session.checkin)[part];
+    if (part === 'warmup') delete a.routine; // la guía con temporizador se vuelve a montar con lo nuevo
+    extra = a.started ? ' Ya está puesto en el entreno en curso.' : ' La sesión preparada ya lo lleva.';
+  }
+  const when = always ? 'todas las sesiones' : human(w);
+  if (!list) return { out: `${P.name}: vuelve el automático (va variando) para ${when}.${extra}`, changed: true, did: `${P.icon} ${P.name}: vuelve el automático para ${when}` };
+  return {
+    out: `${P.name} para ${when}: ${G.listText(list)}.${extra}`, changed: true, did: `${P.icon} ${P.name} para ${when}`,
+    card: { title: P.name, when, note: '', today: !!today, items: partCard(part, list) },
+  };
 }
 
 // ---------- Edición de la sesión preparada o en curso ----------
@@ -182,7 +237,8 @@ export function sessionText(st) {
   const cur = currentIndex(a);
   const s = a.session;
   return [`${a.started ? `ENTRENO EN CURSO (fase: ${{ warmup: 'calentamiento', work: 'haciendo una serie', rest: 'descansando', rpe: 'valorando el esfuerzo' }[a.phase] || a.phase})` : 'SESIÓN DE HOY YA PREPARADA, sin empezar'}: ${s.title || s.templateName}`,
-    ...s.blocks.map((b, i) => `- [${b.uid}] ${b.name}: ${doseTxt(b)}, descanso ${b.rest} s${b.tempo ? `, tempo ${b.tempo}` : ''}${b.skipped ? ' · saltado' : b.logs.some(v => v != null) ? ` · hecho ${b.logs.map(v => v ?? '—').join('/')}` : ''}${i === cur ? ' ← AHORA' : ''}`)].join('\n');
+    ...s.blocks.map((b, i) => `- [${b.uid}] ${b.name}: ${doseTxt(b)}, descanso ${b.rest} s${b.tempo ? `, tempo ${b.tempo}` : ''}${b.skipped ? ' · saltado' : b.logs.some(v => v != null) ? ` · hecho ${b.logs.map(v => v ?? '—').join('/')}` : ''}${i === cur ? ' ← AHORA' : ''}`),
+    ...Object.keys(G.PARTS).map(p => `${G.PARTS[p].name} (se cambia con set_warmup_or_stretches): ${G.listText(s[p] || [])}.`)].join('\n');
 }
 
 export const OPS = ['add', 'remove', 'replace', 'change'];
@@ -248,14 +304,15 @@ export function planText(st, days = 7) {
     const d = new Date(); d.setDate(d.getDate() + i);
     const r = routineFor(st, d), k = C.dayKey(d);
     const fixed = st.routines?.dates?.[k] ? 'solo esta fecha' : 'se repite cada semana';
+    const own = Object.keys(G.PARTS).map(p => [p, partFor(st, p, d)]).filter(([, l]) => l).map(([p, l]) => `. ${G.PARTS[p].name} puesto por ti: ${G.listText(l)}`).join('');
     const what = r?.rest ? 'descanso (puesto por ti)'
       : r && C.isTrainingDay(st, d) ? `rutina tuya «${r.title}» (${fixed}): ${r.items.map(itemText).join(', ')}`
       : C.isTrainingDay(st, d) ? 'sesión automática del motor' : 'descanso';
-    out.push(`- ${WEEKDAYS_LONG[d.getDay()]} ${k}${i ? '' : ' (HOY)'}: ${what}`);
+    out.push(`- ${WEEKDAYS_LONG[d.getDay()]} ${k}${i ? '' : ' (HOY)'}: ${what}${C.isTrainingDay(st, d) ? own : ''}`);
   }
   if (!st.active && !routineFor(st)) {
     const s = C.buildSession(st, NEUTRAL);
-    out.push(`Próxima sesión automática (aún se ajustará con su check-in) · ${s.templateName}: ${s.blocks.map(b => `${b.exId} ${b.name} ${doseTxt(b)}`).join('; ')}.`);
+    out.push(`Próxima sesión automática (aún se ajustará con su check-in) · ${s.templateName}: ${s.blocks.map(b => `${b.exId} ${b.name} ${doseTxt(b)}`).join('; ')}. Calentamiento: ${G.listText(s.warmup)}. Estiramientos: ${G.listText(s.cooldown)}.`);
   }
   const week = Object.entries(st.routines?.week || {});
   if (week.length) out.push(`Rutinas semanales guardadas (detalle): ${week.map(([d, r]) => `${WEEKDAYS_LONG[d]} «${r.title}»: ${r.items.map(doseOf).join(', ')}`).join(' | ')}.`);
