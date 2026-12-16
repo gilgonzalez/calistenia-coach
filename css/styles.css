@@ -544,6 +544,7 @@ body.no-anim .score-ring, body.no-anim .sheet { animation: none; }
 .fig .fp-rod { stroke:#a3aab6; stroke-width:4.5; stroke-linecap:round; }
 .fig .fp-top { fill:#4c5260; }
 .fig .fp-wall { fill:#2c3039; }
+.fig .fp-pack { fill: #3f7d5c; stroke: #2a5a41; stroke-width: 1.5; }
 .fig .fp-knob { fill:#a3aab6; }
 .fig .fp-towel { stroke:#ffb36b; stroke-width:3.5; stroke-linecap:round; }
 .fig .fp-strap { stroke:#a3aab6; stroke-width:2; }

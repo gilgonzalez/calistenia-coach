@@ -1,5 +1,5 @@
 // Persistencia local. Todo vive en este dispositivo.
-import { defaults as defaultChallenges } from './challenges.js';
+import { defaults as defaultChallenges, burpees, MAX_CHALLENGES } from './challenges.js';
 
 const KEY = 'calistenia-coach-v1';
 
@@ -32,6 +32,12 @@ function migrate(s) {
     // v3: cada mascota tiene su voz; solo queda la velocidad (voiceSpeed) a gusto del usuario
     delete s.settings.voicePitch; delete s.settings.voiceRate; delete s.settings.voiceName;
     s.settings.voiceV = 3;
+  }
+  // El reto de burpees se añade una sola vez a quien ya tenía otros; si luego lo borra, no vuelve
+  if (!s.settings.burpees) {
+    s.settings.burpees = true;
+    const l = s.challenges;
+    if (l?.length && l.length < MAX_CHALLENGES && !l.some(c => /burpee/i.test(c.name))) l.push(burpees());
   }
   return s;
 }

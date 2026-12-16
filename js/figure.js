@@ -52,7 +52,8 @@ export function ik(k) {
     if (k.hands) [p.ua[i], p.fa[i]] = twoBone(sho, k.hands[i], LEN.ua, LEN.fa, k.eb?.[i] ?? 1);
     if (k.feet) [p.th[i], p.sh[i]] = twoBone(k.hip, k.feet[i], LEN.th, LEN.sh, k.kb?.[i] ?? 1);
   }
-  for (const key of ['ua', 'fa', 'th', 'sh', 'ft']) if (k[key]) p[key] = k[key].map((v, i) => v ?? p[key]?.[i]);
+  for (const key of ['ua', 'fa', 'th', 'sh', 'ft']) if (k[key]) p[key] = k[key].map((v, i) => v ?? (p[key]?.[i] ?? p.sh[i] - 90));
+  for (const key of ['hd', 'fl', 'pl']) if (k[key] != null) p[key] = k[key];
   return p;
 }
 
@@ -62,10 +63,10 @@ const rect = (x, y, w, h, cls) => `<rect class="${cls}" x="${n(x)}" y="${n(y)}" 
 // Material. Cada uno recibe su configuración ({ x, y, w }) y las articulaciones (para lo que va a la mano).
 export const PROPS = {
   floor: () => line([6, GROUND], [194, GROUND], 'fp fp-floor'),
-  wall: (o) => rect(o.x ?? 182, 8, 10, GROUND - 8, 'fp fp-wall'),
+  wall: (o) => rect(o.x ?? 182, -50, 10, GROUND + 50, 'fp fp-wall'),
   bar: (o) => {
-    const x = o.x ?? 100, y = o.y ?? 8, w = o.w ?? 46;
-    return `<g class="fp fp-bar">${line([x - w, y], [x - w, GROUND], 'fp-post')}${line([x + w, y], [x + w, GROUND], 'fp-post')}${line([x - w, y], [x + w, y], 'fp-rod')}</g>`;
+    const x = o.x ?? 100, y = o.y ?? 8, w = o.w ?? 46, end = o.end ?? GROUND;
+    return `<g class="fp fp-bar">${line([x - w, y], [x - w, end], 'fp-post')}${line([x + w, y], [x + w, end], 'fp-post')}${line([x - w, y], [x + w, y], 'fp-rod')}</g>`;
   },
   dips: (o) => {
     const x = o.x ?? 100, y = o.y ?? 84, w = o.w ?? 36;
@@ -86,6 +87,13 @@ export const PROPS = {
   table: (o) => {
     const x = o.x ?? 96, y = o.y ?? 80, w = o.w ?? 80;
     return `<g class="fp fp-table">${rect(x, y, w, 6, 'fp-top')}${line([x + 6, y + 6], [x + 6, GROUND], 'fp-post')}${line([x + w - 6, y + 6], [x + w - 6, GROUND], 'fp-post')}</g>`;
+  },
+  pole: ({ x = 135 }) => `<g class="fp fp-pole">${line([x, -40], [x, GROUND], 'fp-rod')}</g>`,
+  // Mochila: en el regazo o a la espalda
+  pack: (o, J) => {
+    const m = [(J.hip[0] + J.sho[0]) / 2, (J.hip[1] + J.sho[1]) / 2], a = (Math.atan2(J.sho[1] - J.hip[1], J.sho[0] - J.hip[0]) * 180) / Math.PI;
+    const q = o.lap ? [J.hip[0] + 19, J.hip[1] - 14] : step(m, a + 90, 13);
+    return `<rect class="fp fp-pack" x="-9" y="-11" width="18" height="22" rx="5" transform="translate(${pt(q)})rotate(${n(o.lap ? 0 : a + 90)})"/>`;
   },
   door: (o, J) => {
     const x = o.x ?? 176, y = o.y ?? 96;
@@ -159,31 +167,43 @@ function bodyBack(p) {
     + `<path class="f-hair" d="M${X(-1, 8.2)} ${n(hy + 1)}C${X(-1, 9.4)} ${n(hy - 13.5)} ${X(1, 9.4)} ${n(hy - 13.5)} ${X(1, 8.2)} ${n(hy + 1)}L${X(1, 6)} ${n(hy + 4.5)}Q${n(cx)} ${n(hy + 6.5)} ${X(-1, 6)} ${n(hy + 4.5)}Z"/>`;
 }
 
-// ---------- Flexiones: vista lateral con volumen ----------
-// Se activa con `hd` en la pose: hacia dónde apuntan los dedos (0 = suelo, -90 = pared). Manos y pies no resbalan.
+// ---------- Vista lateral con volumen ----------
+// Opciones de la pose: hd = hacia dónde apuntan los dedos con la mano apoyada (0 = suelo, -90 = pared; sin hd, puño cerrado),
+// fl = 1 si mira hacia el otro lado del cuerpo (remos, boca arriba con la cabeza a la derecha), pl = 1 si se mueve recto como una tabla.
 export const SIDEVB = [12, 28, 170, 136];
 const HEAD = '<path class="f-skin" d="M-6.4-3C-6.4-10.5 7.2-11 7.4-3.4L9.6 .6 7.6 1.6C7.8 5.4 6.6 7.4 3 7.4L-3.6 6.4Z"/><path class="f-hair" d="M6.9-5.2C5.6-12.4-8.4-12.6-8.4-2.6-8.4 1.6-7 4.6-4.6 5.4L-2.4 1.2-1.6-3.2Q3-3.4 6.9-5.2Z"/><circle class="f-skin" cx="-1.2" cy="0" r="2"/><circle class="f-eye" cx="4.9" cy="-1.2" r="1"/>';
 const TORSO = '<path class="f-shirt" d="M-8.2-4C-7.6-10-6.6-14-7.4-20-9-27-9.6-34-5.6-39.5Q-1-43 3.8-40C9-37 11.6-31 10.6-25.5 9.6-19 7-13 7.8-4Q0-1.4-8.2-4Z"/><path class="f-ink" d="M-3.4-25Q-5.6-19-3.6-12"/>';
 function bodySide(p, J, behind, front) {
   const far = i => (i ? ' far' : '');
   const arm = i => limb(J.elbow[i], 4.2, J.hand[i], 2.9, `f-skin${far(i)}`) + limb(J.sho, 5.8, J.elbow[i], 4.1, `f-skin${far(i)}`)
-    + limb(step(J.hand[i], p.hd, -2), 2.7, step(J.hand[i], p.hd, 6), 1.8, `f-skin${far(i)}`);
+    + (p.hd != null ? limb(step(J.hand[i], p.hd, -2), 2.7, step(J.hand[i], p.hd, 6), 1.8, `f-skin${far(i)}`)
+      : limb(J.hand[i], 3.5, step(J.hand[i], p.fa[i], 2), 3.2, `f-skin${far(i)}`));
   const leg = i => {
     const K = J.knee[i], A = J.ankle[i];
     return limb(K, 5, A, 3, `f-skin${far(i)}`) + limb(step(A, p.sh[i], 2.5), 3.7, J.toe[i], 2.9, `f-shoe${far(i)}`)
       + limb(J.hip, 7.4, K, 5, `f-skin${far(i)}`) + limb(J.hip, 8, step(J.hip, p.th[i], 19), 6.9, `f-short${far(i)}`);
   };
-  const put = (q, ang, inner) => `<g transform="translate(${pt(q)})rotate(${n(ang + 90)})">${inner}</g>`;
+  const put = (q, ang, inner) => `<g transform="translate(${pt(q)})rotate(${n(ang + 90)})${p.fl ? 'scale(-1 1)' : ''}">${inner}</g>`;
   return behind + arm(1) + leg(1) + limb(J.sho, 5, J.head, 4.4, 'f-skin') + put(J.head, p.h ?? p.t, HEAD)
     + leg(0) + put(J.hip, p.t, TORSO) + arm(0) + front;
 }
-// Pose intermedia con manos y pies clavados en su sitio: brazos y piernas se recalculan hasta ellos
+// Pose intermedia en la que las manos y los pies que no cambian de sitio se quedan clavados:
+// los brazos y las piernas se recalculan hasta ellos
+const PIN = 10, onFloor = p => p[1] >= GROUND - 6;
 function pinned(a, b, out, k) {
   const A = joints(a), B = joints(b), mix = (u, v) => [lerp(u[0], v[0], k), lerp(u[1], v[1], k)];
   const side = (hi, lo, i) => { // hacia qué lado dobla: lo decide la pose más flexionada
     const d = [a, b].map(q => ((q[lo][i] - q[hi][i]) % 360 + 540) % 360 - 180);
     return (Math.abs(d[0]) > Math.abs(d[1]) ? d[0] : d[1]) < 0 ? -1 : 1;
   };
+  if (!a.pl || !b.pl) {
+    const hip = [out.x, out.y], sho = step(hip, out.t, LEN.torso), near = (u, v) => (onFloor(u) && onFloor(v)) || Math.hypot(u[0] - v[0], u[1] - v[1]) < PIN;
+    for (const i of [0, 1]) {
+      if (near(A.hand[i], B.hand[i])) [out.ua[i], out.fa[i]] = twoBone(sho, mix(A.hand[i], B.hand[i]), LEN.ua, LEN.fa, side('ua', 'fa', i));
+      if (near(A.ankle[i], B.ankle[i])) [out.th[i], out.sh[i]] = twoBone(hip, mix(A.ankle[i], B.ankle[i]), LEN.th, LEN.sh, side('th', 'sh', i));
+    }
+    return out;
+  }
   // El cuerpo gira recto como una tabla desde el apoyo: los tobillos o, con las piernas dobladas, las rodillas
   const bent = Math.abs(((a.sh[0] - a.th[0]) % 360 + 540) % 360 - 180) > 20;
   const base = bent ? mix(A.knee[0], B.knee[0]) : mix(A.ankle[0], B.ankle[0]);
@@ -194,22 +214,19 @@ function pinned(a, b, out, k) {
     [out.ua[i], out.fa[i]] = twoBone(sho, mix(A.hand[i], B.hand[i]), LEN.ua, LEN.fa, side('ua', 'fa', i));
     [out.th[i], out.sh[i]] = twoBone(hip, mix(A.ankle[i], B.ankle[i]), LEN.th, LEN.sh, side('th', 'sh', i));
   }
-  return { ...out, hd: a.hd };
+  return out;
 }
 
 function body(p, props) {
   if (p.back) return bodyBack(p);
   const J = joints(p);
-  const arm = i => `<path class="${i ? 'f-far' : 'f-near'} f-limb" d="M${pt(J.sho)}L${pt(J.elbow[i])}L${pt(J.hand[i])}"/>`;
-  const leg = i => `<path class="${i ? 'f-far' : 'f-near'} f-limb" d="M${pt(J.hip)}L${pt(J.knee[i])}L${pt(J.ankle[i])}L${pt(J.toe[i])}"/>`;
   const pr = (props || []).map(q => {
     const o = typeof q === 'string' ? { k: q } : q;
     return PROPS[o.k] ? PROPS[o.k](o, J) : '';
   });
   // Material detrás del muñeco, salvo lo que se agarra con la mano cercana
   const front = (props || []).map(q => (typeof q === 'string' ? q : q.k)).map(k => k === 'rings' || k === 'band');
-  if (p.hd != null) return bodySide(p, J, pr.filter((_, i) => !front[i]).join(''), pr.filter((_, i) => front[i]).join(''));
-  return `${pr.filter((_, i) => !front[i]).join('')}${arm(1)}${leg(1)}${line(J.hip, J.sho, 'f-torso')}<circle class="f-head" cx="${n(J.head[0])}" cy="${n(J.head[1])}" r="${LEN.head}"/>${leg(0)}${arm(0)}${pr.filter((_, i) => front[i]).join('')}`;
+  return bodySide(p, J, pr.filter((_, i) => !front[i]).join(''), pr.filter((_, i) => front[i]).join(''));
 }
 
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -227,7 +244,8 @@ export function poseAt(a, b, k) {
     const def = (p, i) => (key === 'ft' ? p.sh[i] - 90 : p[key][i]);
     out[key] = [0, 1].map(i => lerpAng(a[key]?.[i] ?? def(a, i), b[key]?.[i] ?? def(b, i), k));
   }
-  return a.hd != null ? pinned(a, b, out, k) : out;
+  for (const key of ['hd', 'fl', 'pl']) if (a[key] != null && b[key] != null) out[key] = a[key];
+  return pinned(a, b, out, k);
 }
 
 const attr = o => JSON.stringify(o).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
@@ -236,7 +254,7 @@ export function figureSVG(spec, { size, animate = false, cls = '' } = {}) {
   const anim = animate && spec.b;
   const vb = spec.vb || [0, 0, 200, 160];
   const dims = size ? ` width="${size}" height="${Math.round((size * vb[3]) / vb[2])}"` : '';
-  return `<svg class="fig ${spec.a.back ? 'fig-back ' : spec.a.hd != null ? 'fig-side ' : ''}${cls}" viewBox="${vb.join(' ')}"${dims} role="img" aria-hidden="true"${anim ? ` data-pose-a="${attr(spec.a)}" data-pose-b="${attr(spec.b)}" data-props="${attr(spec.props || [])}"` : ''}><g class="f-scene">${body(spec.a, spec.props)}</g></svg>`;
+  return `<svg class="fig ${spec.a.back ? 'fig-back ' : 'fig-side '}${cls}" viewBox="${vb.join(' ')}"${dims} role="img" aria-hidden="true"${anim ? ` data-pose-a="${attr(spec.a)}" data-pose-b="${attr(spec.b)}" data-props="${attr(spec.props || [])}"${spec.seq ? ` data-seq="${attr(spec.seq)}"` : ''}` : ''}><g class="f-scene">${body(spec.a, spec.props)}</g></svg>`;
 }
 
 // Anima todas las figuras con pose b dentro de root. Se detiene sola cuando la figura sale del DOM.
@@ -254,11 +272,19 @@ export function animateFigures(root) {
     running.add(svg);
     const a = JSON.parse(svg.dataset.poseA), b = JSON.parse(svg.dataset.poseB), props = JSON.parse(svg.dataset.props);
     const g = svg.querySelector('.f-scene');
+    const seq = svg.dataset.seq && JSON.parse(svg.dataset.seq); // varias posturas encadenadas en bucle (burpee)
+    const STEP = 430, REST = 90;
     const MOVE = 1600, HOLD = 450, CYCLE = 2 * (MOVE + HOLD);
     const ease = k => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
     const t0 = performance.now();
     const frame = now => {
       if (!svg.isConnected) { running.delete(svg); return; }
+      if (seq) {
+        const at = Math.max(0, now - t0) / (STEP + REST), i = Math.floor(at) % seq.length;
+        g.innerHTML = body(poseAt(seq[i], seq[(i + 1) % seq.length], ease(Math.min(1, ((at % 1) * (STEP + REST)) / STEP))), props);
+        requestAnimationFrame(frame);
+        return;
+      }
       const t = (now - t0) % CYCLE;
       let k;
       if (t < HOLD) k = 0;

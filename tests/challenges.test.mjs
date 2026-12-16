@@ -16,10 +16,10 @@ const state = () => {
 const push = st => CL.find(st, 'flexiones');
 const run = (st, name, input) => { assert.ok(BR.valid(name, input)); return BR.runTool(st, name, input); };
 
-test('vienen flexiones (100) y dominadas (50), también en copias antiguas; si los borra, no vuelven', () => {
-  assert.deepEqual(CL.all(state()).map(c => [c.name, c.goal]), [['Flexiones', 100], ['Dominadas', 50]]);
+test('vienen flexiones (100), dominadas (50) y burpees (30), también en copias antiguas; si los borra, no vuelven', () => {
+  assert.deepEqual(CL.all(state()).map(c => [c.name, c.goal]), [['Flexiones', 100], ['Dominadas', 50], ['Burpees', 30]]);
   const old = state(); delete old.challenges;
-  assert.equal(parseImport(JSON.stringify(old)).challenges.length, 2);
+  assert.equal(parseImport(JSON.stringify(old)).challenges.length, 3);
   assert.equal(parseImport(JSON.stringify({ ...state(), challenges: [] })).challenges.length, 0);
 });
 
@@ -85,7 +85,7 @@ test('crear: valida nombre, objetivo y repetidos', () => {
   const st = state();
   assert.equal(CL.saveChallenge(st, { name: 'sentadillas', goal: 80 }).c.name, 'Sentadillas');
   for (const bad of [{ name: 'SENTADILLAS', goal: 5 }, { name: 'x', goal: 5 }, { name: 'Fondos', goal: 0 }]) assert.ok(CL.saveChallenge(st, bad).error);
-  assert.equal(CL.all(st).length, 3);
+  assert.equal(CL.all(st).length, 4);
 });
 
 test('el mes empieza en lunes y cuadra con los días', () => {
@@ -103,7 +103,7 @@ test('reiniciar el progreso deja los retos a cero', () => {
   CL.saveChallenge(st, { name: 'Fondos', goal: 40 });
   CL.add(st, 'flexiones', 100);
   const cs = CL.restart(st);
-  assert.deepEqual(cs.map(c => c.name), ['Flexiones', 'Dominadas', 'Fondos']);
+  assert.deepEqual(cs.map(c => c.name), ['Flexiones', 'Dominadas', 'Burpees', 'Fondos']);
   assert.ok(cs.every(c => !Object.keys(c.days).length && !Object.keys(c.medals).length));
 });
 
@@ -131,6 +131,19 @@ test('«10 flexiones para el reto» se entiende sin Claude; lo dudoso se deja al
   assert.equal(p('20 flexiones y 5 dominadas para el reto'), 'flexiones:20,dominadas:5');
   for (const t of ['ayer hice 10 flexiones', 'quita 10 flexiones', 'tengo que hacer 10 flexiones', 'hazme un reto de 10 flexiones', 'reto diario de 10 flexiones', '10 para el reto', 'no he hecho 10 flexiones', '3 series de 10 flexiones', '¿cómo hago flexiones?', '0 flexiones', 'llevo 40 flexiones']) assert.equal(p(t), null, t);
   assert.equal(CL.parseAdd(st, '10 flexiones', true), null);
-  CL.remove(st, 'dominadas');
+  CL.remove(st, 'dominadas'); CL.remove(st, 'burpees');
   assert.equal(p('10 para el reto'), 'flexiones:10');
+});
+
+test('burpees se añade una sola vez a quien ya tenía retos, sin tocar los suyos', () => {
+  const old = state();
+  CL.remove(old, 'burpees');
+  CL.add(old, 'flexiones', 40);
+  delete old.settings.burpees;
+  const st = parseImport(JSON.stringify(old));
+  assert.deepEqual(CL.all(st).map(c => c.id), ['flexiones', 'dominadas', 'burpees']);
+  assert.equal(CL.day(push(st)).n, 40);
+  assert.equal(CL.parseAdd(st, '10 burpees para el reto')[0].id, 'burpees');
+  CL.remove(st, 'burpees');
+  assert.equal(CL.all(parseImport(JSON.stringify(st))).length, 2);
 });

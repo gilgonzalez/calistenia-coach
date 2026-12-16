@@ -7,7 +7,9 @@ import { dayKey, daysBetween, uid } from './coach.js';
 // Estado: { id, name, icon, goal, base, createdAt, days: { 'AAAA-MM-DD': { goal, adds: [10, 25] } }, medals: { id: fecha } }
 // base: objetivo con el que se creó; fija las medallas de repeticiones aunque luego cambies el objetivo.
 const build = (id, name, icon, goal) => ({ id, name, icon, goal, base: goal, createdAt: new Date().toISOString(), days: {}, medals: {} });
-export const defaults = () => [build('flexiones', 'Flexiones', '💪', 100), build('dominadas', 'Dominadas', '🧗', 50)];
+export const defaults = () => [build('flexiones', 'Flexiones', '💪', 100), build('dominadas', 'Dominadas', '🧗', 50), burpees()];
+// Se estrenó después que los otros dos: a quien ya tenía retos se le añade una sola vez (js/store.js)
+export const burpees = () => build('burpees', 'Burpees', '⚡', 30);
 
 export const IDEAS = [['Flexiones', 100], ['Dominadas', 50], ['Sentadillas', 100], ['Fondos', 50], ['Abdominales', 100], ['Burpees', 30]];
 export const QUICK = [5, 10, 15, 20, 25]; // como los discos de un gimnasio
@@ -17,7 +19,7 @@ const plain = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, 
 const ICONS = [[/flexion|push/, '💪'], [/dominada|pull|remo/, '🧗'], [/sentadilla|zancada|squat|pierna/, '🦵'], [/fondo|dips/, '🔻'], [/abdominal|crunch|core/, '🎯'], [/burpee|salto|comba/, '⚡']];
 const iconFor = name => ICONS.find(([re]) => re.test(plain(name)))?.[1] || '🔥';
 // Ficha (js/exinfo.js) cuyo muñeco hace el ejercicio del reto
-const FIGS = [[/flexion|push/, 'push3'], [/dominada|pull/, 'pull5'], [/remo/, 'pull2'], [/sentadilla|squat/, 'legs1'], [/zancada/, 'legs2'], [/fondo|dips/, 'dips4'], [/abdominal|crunch/, 'core4b'], [/burpee|salto/, 'legs4']];
+const FIGS = [[/flexion|push/, 'push3'], [/dominada|pull/, 'pull5'], [/remo/, 'pull2'], [/sentadilla|squat/, 'legs1'], [/zancada/, 'legs2'], [/fondo|dips/, 'dips4'], [/abdominal|crunch/, 'core4b'], [/burpee/, 'burpee'], [/salto/, 'legs4']];
 export const figId = c => FIGS.find(([re]) => re.test(plain(c.name)))?.[1] || null;
 export const num = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
