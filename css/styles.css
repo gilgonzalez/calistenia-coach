@@ -298,9 +298,9 @@ label.btn { cursor: pointer; }
 .score.low, .score-sm.low { color: var(--bad); }
 .score-sm { font-size: 20px !important; font-weight: 800; min-width: 36px; text-align: center; }
 .rep-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
-.rep-chips button { border: 1px solid var(--line); background: var(--bg2); border-radius: 99px; padding: 6px 12px; font-size: 13.5px; }
-.rep-chips button.ok { border-color: #1f6b40; }
-.rep-chips button.bad { border-color: #7a2630; color: #ffb3bb; }
+.rep-chips button, .rep-chips span { border: 1px solid var(--line); background: var(--bg2); border-radius: 99px; padding: 6px 12px; font-size: 13.5px; }
+.rep-chips .ok { border-color: #1f6b40; }
+.rep-chips .bad { border-color: #7a2630; color: #ffb3bb; }
 .card.issue.bad { border-left: 4px solid var(--bad); }
 .card.issue.warn { border-left: 4px solid var(--warn); }
 .card.issue.good { border-left: 4px solid var(--ok); }
@@ -483,6 +483,7 @@ body.bz-open { overflow: hidden; }
 .msg.bruno .bubble::before { display: none; }
 .quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .quick button { border: 1px solid var(--accent); background: transparent; color: var(--accent2); border-radius: 99px; padding: 7px 12px; font-size: 14px; font-weight: 600; }
+.learned.did { color: var(--ok); }
 .learned { margin-top: 8px; font-size: 12.5px; color: #9fb7d0; border-top: 1px dashed var(--line); padding-top: 6px; }
 .mem-item { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
 .mem-item > span:first-child { font-size: 18px; }

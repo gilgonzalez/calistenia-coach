@@ -18,6 +18,7 @@ export const defaultState = () => ({
   active: null,
   lastTemplate: null,
   program: null,  // programa por etapas (js/program.js)
+  routines: { week: {}, dates: {} }, // rutinas acordadas en el chat (js/routines.js)
   settings: { reminders: false, reminderHour: 19, voice: true },
 });
 
@@ -57,6 +58,7 @@ async function syncMeta(state) {
       name: state.profile?.name || '',
       tone: state.profile?.tone || 'duro',
       trainingDays: state.profile?.trainingDays || [],
+      planDates: Object.fromEntries(Object.entries(state.routines?.dates || {}).map(([k, r]) => [k, !r.rest])),
       lastWorkout: training.length ? training[training.length - 1].date : null,
       reminders: state.settings.reminders,
       reminderHour: state.settings.reminderHour,

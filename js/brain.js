@@ -1,7 +1,12 @@
 // Cerebro del entrenador con Claude (API de Anthropic): conversación libre, memoria que escribe
 // el propio modelo y acciones sobre tu plan. La clave de API se guarda solo en este dispositivo.
-import { TRACKS, GOALS, WEEKDAYS_LONG } from './data.js';
+import { TRACKS, TRACK_ORDER, GOALS, ACHIEVEMENTS, TEST_FIELDS, WEEKDAYS_LONG } from './data.js';
+import * as C from './coach.js';
+import * as PG from './program.js';
+import * as R from './routines.js';
+import * as TQ from './technique.js';
 import * as M from './memory.js';
+import { POSES, photoDue } from './photos.js';
 import { buildContext, findExercise } from './chat.js';
 import { coachOf, coachName } from './coaches.js';
 
@@ -39,7 +44,69 @@ const tool = (name, description, properties, required = []) => ({
   input_schema: { type: 'object', properties, required, additionalProperties: false },
 });
 
+const EXERCISE = {
+  type: 'object', additionalProperties: false, required: ['exercise', 'sets', 'target'],
+  properties: {
+    exercise: { type: 'string', description: 'Id del catálogo (p. ej. "push3"). Solo si no existe ahí, el nombre de un ejercicio libre.' },
+    sets: { type: 'integer', minimum: 1, maximum: 10 },
+    target: { type: 'integer', minimum: 1, maximum: 600, description: 'Repeticiones por serie, o segundos si el ejercicio es de tiempo' },
+    rest: { type: 'integer', minimum: 0, maximum: 600, description: 'Descanso entre series en segundos' },
+    tempo: { type: 'string', description: 'Opcional. Ej.: "3 s bajando, 1 s de pausa"' },
+    type: { type: 'string', enum: ['reps', 'time'], description: 'Solo para ejercicios libres' },
+    per_side: { type: 'boolean', description: 'Solo para ejercicios libres: se hace por cada lado' },
+    how_to: { type: 'string', description: 'Solo para ejercicios libres: cómo se hace, en una o dos frases' },
+  },
+};
+const DATE = { type: 'string', description: 'Fecha concreta AAAA-MM-DD (hoy o futura). Usa date o weekday, no los dos.' };
+const WEEKDAY = { type: 'integer', minimum: 0, maximum: 6, description: 'Día de la semana que se repite: 0 = domingo, 1 = lunes … 6 = sábado.' };
+const SECTIONS = {
+  profile: 'perfil y ajustes', levels: 'peldaño, checkpoint y próximos ejercicios de cada escalera', program: 'programa por etapas y sus metas',
+  plan: 'plan y rutinas de los próximos 14 días', stats: 'estadísticas globales, racha, XP y rango', records: 'récords personales',
+  tests: 'todas las evaluaciones', weight: 'historial de peso', achievements: 'medallas conseguidas y pendientes',
+  technique: 'lista de todos los análisis de técnica en vídeo', photos: 'sesiones de fotos de seguimiento (fechas y poses; no puedes ver las imágenes)',
+  level_history: 'fechas de cada subida de nivel', mygym: 'estado de la conexión con MyGym',
+};
+
 export const TOOLS = [
+  tool('get_app_data', `Consulta cualquier apartado de la app con todo su detalle. Apartados: ${Object.entries(SECTIONS).map(([k, v]) => `${k} = ${v}`).join('; ')}.`, {
+    sections: { type: 'array', items: { type: 'string', enum: Object.keys(SECTIONS) }, minItems: 1, maxItems: 13 },
+  }, ['sections']),
+  tool('get_technique_report', 'Abre un informe completo de análisis de técnica: fallos, correcciones, repeticiones y ángulos. Úsala antes de opinar sobre su técnica.', {
+    id: { type: 'string', description: 'Id del análisis (entre corchetes en la lista de técnica)' },
+  }, ['id']),
+  tool('set_routine', 'Crea o reemplaza la rutina completa de una fecha (p. ej. hoy o mañana) o de un día de la semana, que se repetirá siempre. Incluye todos los ejercicios en orden; el calentamiento se añade solo. Si la sesión de hoy está preparada sin empezar, se actualiza al momento.', {
+    date: DATE, weekday: WEEKDAY,
+    title: { type: 'string', description: 'Nombre corto. Ej.: "Tirón y core"' },
+    exercises: { type: 'array', items: EXERCISE, minItems: 1, maxItems: 12 },
+    note: { type: 'string', description: 'Por qué esta rutina, en una frase dirigida al usuario' },
+  }, ['title', 'exercises']),
+  tool('clear_routine', 'Quita la rutina o el descanso que pusiste para una fecha o un día de la semana: vuelve el plan automático.', { date: DATE, weekday: WEEKDAY }),
+  tool('set_rest_day', 'Pone descanso en una fecha concreta (hoy o futura) sin cambiar sus días fijos. Para mover un entreno: descanso en una fecha y set_routine en la otra.', { date: DATE }, ['date']),
+  tool('edit_session', 'Cambia la sesión de hoy que ya está preparada o en curso: añadir, quitar, sustituir ejercicios o ajustar series, objetivo, descanso o tempo. Lo ya hecho no se toca. Si una operación falla, no se aplica ninguna.', {
+    operations: {
+      type: 'array', minItems: 1, maxItems: 12,
+      items: {
+        type: 'object', additionalProperties: false, required: ['op'],
+        properties: {
+          op: { type: 'string', enum: R.OPS },
+          block: { type: 'string', description: 'Código entre corchetes del ejercicio en la sesión. En add es opcional: se inserta detrás de él (si falta, al final).' },
+          exercise: { ...EXERCISE, description: 'Solo en add y replace' },
+          sets: { type: 'integer', minimum: 1, maximum: 10, description: 'Solo en change' },
+          target: { type: 'integer', minimum: 1, maximum: 600, description: 'Solo en change: nuevo objetivo de las series pendientes' },
+          rest: { type: 'integer', minimum: 0, maximum: 600, description: 'Solo en change' },
+          tempo: { type: 'string', description: 'Solo en change' },
+        },
+      },
+    },
+    reason: { type: 'string', description: 'Motivo del cambio, en una frase' },
+  }, ['operations']),
+  tool('set_level', 'Cambia el peldaño actual de una escalera cuando el ejercicio le queda claramente grande o pequeño y lo habéis acordado. Reinicia el checkpoint de esa escalera.', {
+    track: { type: 'string', enum: TRACK_ORDER, description: TRACK_ORDER.map(t => `${t} = ${TRACKS[t].name}`).join('; ') },
+    step: { type: 'integer', minimum: 1, maximum: 12, description: 'Número de peldaño, empezando en 1' },
+  }, ['track', 'step']),
+  tool('set_program', 'Empieza, retoma o pausa el programa por etapas cuando te lo pida.', {
+    action: { type: 'string', enum: ['start', 'pause'] },
+  }, ['action']),
   tool('remember', 'Guarda en tu memoria algo duradero y útil sobre el usuario para personalizar sus entrenos: lesiones o molestias, preferencias, gustos, horarios, motivaciones, vida, alimentación, sueño o progresos. Úsala cada vez que te cuente algo así, sin pedir permiso. Si ya lo recordabas, guárdalo igual para actualizarlo. No guardes trivialidades.', {
     category: { type: 'string', enum: M.MEMORY_CATS, description: 'pain = molestia o lesión; pref = gustos y preferencias; progress = logros o dificultades; note = otra cosa' },
     text: { type: 'string', description: 'El recuerdo, breve y en tercera persona. Ej.: "Le molesta el hombro derecho al hacer fondos".' },
@@ -48,8 +115,9 @@ export const TOOLS = [
   tool('forget', 'Borra un recuerdo que ya no es cierto (p. ej. una molestia curada). Usa el id entre corchetes de tu memoria.', {
     id: { type: 'string' },
   }, ['id']),
-  tool('get_workouts', 'Consulta el detalle de sus entrenos recientes: ejercicios, series hechas frente al objetivo, esfuerzo percibido y saltos. Úsala antes de opinar sobre cómo le fue un entreno concreto.', {
-    days: { type: 'integer', minimum: 1, maximum: 120, description: 'Cuántos días hacia atrás' },
+  tool('get_workouts', 'Consulta el detalle de sus entrenos recientes: ejercicios, series hechas frente al objetivo, esfuerzo percibido y saltos. Úsala antes de opinar sobre cómo le fue un entreno concreto o cómo evoluciona en un ejercicio.', {
+    days: { type: 'integer', minimum: 1, maximum: 1500, description: 'Cuántos días hacia atrás' },
+    exercise: { type: 'string', description: 'Opcional: solo los ejercicios cuyo nombre contenga este texto' },
   }, ['days']),
   tool('exercise_info', 'Devuelve la ficha de un ejercicio del programa (descripción, claves técnicas, errores típicos y su progresión).', {
     name: { type: 'string', description: 'Nombre del ejercicio, p. ej. "flexiones diamante" o "hollow body"' },
@@ -68,13 +136,23 @@ export const TOOLS = [
   }, ['screen']),
 ];
 
+const whenOk = i => (i.date == null || typeof i.date === 'string') && (i.weekday == null || (Number.isInteger(i.weekday) && i.weekday >= 0 && i.weekday <= 6));
 // Validación propia: con eager_input_streaming el servidor ya no valida la entrada
 export function valid(name, i) {
   if (!i || typeof i !== 'object') return false;
   switch (name) {
     case 'remember': return M.MEMORY_CATS.includes(i.category) && typeof i.text === 'string' && i.text.trim().length > 2 && (i.zone == null || ZONES.includes(i.zone));
     case 'forget': return typeof i.id === 'string';
-    case 'get_workouts': return Number.isInteger(i.days) && i.days >= 1 && i.days <= 120;
+    case 'get_workouts': return Number.isInteger(i.days) && i.days >= 1 && i.days <= 1500 && (i.exercise == null || typeof i.exercise === 'string');
+    case 'get_app_data': return Array.isArray(i.sections) && i.sections.length > 0 && i.sections.every(s => Object.hasOwn(SECTIONS, s));
+    case 'get_technique_report': return typeof i.id === 'string';
+    case 'set_routine': return typeof i.title === 'string' && i.title.trim().length > 0 && whenOk(i) && (i.note == null || typeof i.note === 'string')
+      && Array.isArray(i.exercises) && i.exercises.length >= 1 && i.exercises.length <= 12 && i.exercises.every(R.validItem);
+    case 'clear_routine': return whenOk(i);
+    case 'set_rest_day': return typeof i.date === 'string';
+    case 'edit_session': return Array.isArray(i.operations) && i.operations.length >= 1 && i.operations.length <= 12 && i.operations.every(R.validOp) && (i.reason == null || typeof i.reason === 'string');
+    case 'set_level': return TRACK_ORDER.includes(i.track) && Number.isInteger(i.step) && i.step >= 1 && i.step <= TRACKS[i.track].levels.length;
+    case 'set_program': return i.action === 'start' || i.action === 'pause';
     case 'exercise_info': return typeof i.name === 'string' && i.name.trim().length > 1;
     case 'set_training_days': return Array.isArray(i.days) && i.days.length >= 1 && i.days.length <= 7 && i.days.every(d => Number.isInteger(d) && d >= 0 && d <= 6);
     case 'set_goal': return GOALS.some(g => g.id === i.goal);
@@ -97,15 +175,95 @@ export const fmtWorkout = w => {
   return `${d} · ${w.title || w.templateName || 'entreno'} · ${w.duration || '?'} min${w.checkin ? ` · energía ${w.checkin.energy}/5, sueño ${w.checkin.sleep}/5` : ''}${w.feeling ? ` · acabó ${w.feeling}` : ''}\n  ${blocks.join('\n  ') || 'sin detalle'}`;
 };
 
-// Ejecuta una herramienta sobre el estado. Devuelve { out, changed?, action?, learned?, error? }.
+// ---------- Datos de la app, por apartados ----------
+const day = iso => String(iso || '').slice(0, 10);
+const orNone = (arr, none) => (arr.length ? arr.join('\n') : none);
+const READERS = {
+  profile: st => {
+    const { name, age, height, ...p } = st.profile;
+    const { brainModel, voiceV, ...set } = st.settings;
+    return JSON.stringify({ nombre: name, edad: age ?? null, altura_cm: height ?? null, ...p, ajustes: set });
+  },
+  levels: st => TRACK_ORDER.map(t => {
+    const lv = st.levels[t], ex = C.exerciseFor(st, t, lv), n = TRACKS[t].levels.length;
+    const next = [1, 2, 3].filter(k => lv + k < n).map(k => C.exerciseFor(st, t, lv + k).name);
+    return `${TRACKS[t].name} (${t}): peldaño ${lv + 1}/${n}, ${ex.id} ${ex.name}. Checkpoint ${ex.sets}×${ex.target}${ex.type === 'time' ? ' s' : ''}${ex.side ? ' por lado' : ''}, ${st.progress[t] || 0}/2 sesiones cumplidas; ${st.struggle[t] || 0} sesiones muy por debajo. Después: ${next.join(' → ') || 'último peldaño'}.`;
+  }).join('\n'),
+  program: st => {
+    const si = PG.stageInfo(st);
+    if (!si) return 'No ha empezado el programa por etapas.';
+    if (si.finished) return 'Programa completado.';
+    const eta = PG.stageEta(st);
+    return `${si.active ? 'Activo' : 'En pausa'}. Etapa ${si.index + 1}/${si.total}: ${si.stage.name}. ${si.stage.intro}\nMetas: ${si.goals.map(g => `${TRACKS[g.track].name}: ${g.now} → ${g.target}${g.done ? ' (conseguida)' : ''}`).join('; ')}.${eta ? ` Estimación: ${eta.days} días.` : ''}\nAtascos: ${PG.stalledGoals(st).map(g => `${TRACKS[g.track].name}, ${g.days} días`).join('; ') || 'ninguno'}.\nEtapas superadas: ${PG.stageHistory(st).map(h => `${h.name} (${day(h.date)})`).join(', ') || 'ninguna'}.`;
+  },
+  plan: st => [R.sessionText(st), R.planText(st, 14)].filter(Boolean).join('\n'),
+  stats: st => {
+    const { levels, bar, dipsEq, ...s } = C.computeStats(st);
+    return `${JSON.stringify(s)} · XP ${st.xp}, rango ${C.rankFor(st.xp).name}.`;
+  },
+  records: st => orNone(Object.values(st.prs || {}).map(p => `${p.name}: ${p.best}${p.type === 'time' ? ' s' : ' reps'} (${day(p.date)})`), 'Sin récords.'),
+  tests: st => orNone(st.tests.map(t => `${day(t.date)}: índice ${t.score}/100; ${TEST_FIELDS.filter(f => t.results?.[f.k] != null && t.results[f.k] !== '').map(f => `${f.label} ${t.results[f.k]} ${f.unit}`).join(', ')}`), 'Sin evaluaciones.'),
+  weight: st => orNone(st.body.map(b => `${day(b.date)}: ${b.weight} kg`), 'Sin registros de peso.'),
+  achievements: st => {
+    const got = ACHIEVEMENTS.filter(a => st.achievements[a.id]);
+    return `Conseguidas: ${got.map(a => `${a.name} (${day(st.achievements[a.id])})`).join(', ') || 'ninguna'}.\nPendientes: ${ACHIEVEMENTS.filter(a => !st.achievements[a.id]).map(a => `${a.name}${a.desc ? ` (${a.desc})` : ''}`).join(', ') || 'ninguna'}.`;
+  },
+  technique: st => orNone((st.analyses || []).map(TQ.analysisLine), 'Aún no ha analizado ningún vídeo.'),
+  photos: st => {
+    const due = photoDue(st);
+    return `${orNone((st.photos || []).map(p => `${day(p.date)}: ${p.shots.map(x => POSES[x.pose]?.name || x.pose).join(', ')}${p.weight ? `, ${p.weight} kg` : ''}`), 'Sin fotos.')}\n${due.due ? 'Le toca hacerse fotos.' : 'Aún no le tocan fotos.'}`;
+  },
+  level_history: st => orNone((st.levelLog || []).map(l => `${day(l.date)}: ${TRACKS[l.track].name} → ${C.exerciseFor(st, l.track, l.to).name}`), 'Sin subidas registradas.'),
+  mygym: st => `Entrenos importados de MyGym: ${st.workouts.filter(w => w.imported).length}. Sesiones enviadas allí sin terminar: ${Object.values(st.mygym?.planned || {}).map(p => `${p.templateName} (${day(p.at)})`).join(', ') || 'ninguna'}. Pendientes de valorar: ${st.workouts.filter(w => w.feedback === 'pending').length}.`,
+};
+
+const plain = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const MAX_WORKOUTS = 40;
+
+// Ejecuta una herramienta sobre el estado. Devuelve { out, changed?, did?, action?, learned?, error? }.
+// did: resumen del cambio hecho en el plan, que se enseña en el chat.
 export function runTool(st, name, i) {
   switch (name) {
     case 'remember': { const f = M.remember(st, { cat: i.category, text: i.text.trim(), zone: i.zone }); return { out: `Guardado [${f.id}].`, changed: true, learned: i.text.trim() }; }
     case 'forget': return M.forgetFact(st, i.id) ? { out: 'Olvidado.', changed: true } : { out: 'No existe ese recuerdo.', error: true };
     case 'get_workouts': {
       const since = Date.now() - i.days * 864e5;
-      const ws = st.workouts.filter(w => Date.parse(w.date) >= since).slice(-15);
-      return { out: ws.length ? ws.map(fmtWorkout).join('\n') : `Ningún entreno en los últimos ${i.days} días.` };
+      let ws = st.workouts.filter(w => Date.parse(w.date) >= since);
+      if (i.exercise) {
+        const q = plain(i.exercise);
+        ws = ws.map(w => ({ ...w, blocks: (w.blocks || []).filter(b => plain(b.name).includes(q)) })).filter(w => w.blocks.length);
+      }
+      const cut = ws.length > MAX_WORKOUTS ? `Hay ${ws.length}; estos son los ${MAX_WORKOUTS} más recientes.\n` : '';
+      return { out: ws.length ? cut + ws.slice(-MAX_WORKOUTS).map(fmtWorkout).join('\n') : `Ningún entreno${i.exercise ? ` con «${i.exercise}»` : ''} en los últimos ${i.days} días.` };
+    }
+    case 'get_app_data': return { out: [...new Set(i.sections)].map(s => `## ${SECTIONS[s]}\n${READERS[s](st)}`).join('\n\n') };
+    case 'get_technique_report': {
+      const a = (st.analyses || []).find(x => x.id === i.id);
+      return a ? { out: TQ.reportText(a) } : { out: 'No existe ese análisis. Consulta la lista con get_app_data (technique).', error: true };
+    }
+    case 'set_routine': return R.setRoutine(st, i);
+    case 'clear_routine': return R.clearRoutine(st, i);
+    case 'set_rest_day': return R.setRest(st, i.date);
+    case 'edit_session': return R.editSession(st, i.operations, i.reason);
+    case 'set_level': {
+      const to = i.step - 1;
+      const ex = C.exerciseFor(st, i.track, to);
+      if (st.levels[i.track] === to) return { out: `Ya está en ese peldaño: ${ex.name}.` };
+      st.levels[i.track] = to; st.progress[i.track] = 0; st.struggle[i.track] = 0;
+      PG.markAdjust(st, i.track);
+      const ups = PG.checkStage(st);
+      return { out: `${TRACKS[i.track].name}: ahora en el peldaño ${i.step}, ${ex.name}.${ups.length ? ` Con esto completa la etapa ${ups.map(u => u.name).join(', ')}.` : ''} Se aplica a las sesiones nuevas.`, changed: true, did: `${TRACKS[i.track].name}: ${ex.name}` };
+    }
+    case 'set_program': {
+      if (i.action === 'pause') {
+        if (!st.program?.active) return { out: 'El programa no está activo.', error: true };
+        PG.stopProgram(st);
+        return { out: 'Programa en pausa.', changed: true, did: 'Programa en pausa' };
+      }
+      if (st.program?.active) return { out: 'El programa ya está activo.' };
+      PG.startProgram(st);
+      const si = PG.stageInfo(st);
+      return { out: si.finished ? 'Ya cumple todas las metas del programa.' : `Programa en marcha en la etapa ${si.index + 1}: ${si.stage.name}.`, changed: true, did: 'Programa en marcha' };
     }
     case 'exercise_info': {
       const ex = findExercise(i.name);
@@ -115,9 +273,9 @@ export function runTool(st, name, i) {
     }
     case 'set_training_days': {
       st.profile.trainingDays = [...new Set(i.days)].sort();
-      return { out: `Días de entreno: ${st.profile.trainingDays.map(d => WEEKDAYS_LONG[d]).join(', ')}.`, changed: true };
+      return { out: `Días de entreno: ${st.profile.trainingDays.map(d => WEEKDAYS_LONG[d]).join(', ')}.`, changed: true, did: `Días de entreno: ${st.profile.trainingDays.map(d => WEEKDAYS_LONG[d]).join(', ')}` };
     }
-    case 'set_goal': { st.profile.goal = i.goal; return { out: `Objetivo cambiado a ${GOALS.find(g => g.id === i.goal).name}.`, changed: true }; }
+    case 'set_goal': { st.profile.goal = i.goal; return { out: `Objetivo cambiado a ${GOALS.find(g => g.id === i.goal).name}.`, changed: true, did: `Objetivo: ${GOALS.find(g => g.id === i.goal).name}` }; }
     case 'log_weight': { st.body.push({ date: new Date().toISOString(), weight: Math.round(i.kg * 10) / 10 }); return { out: `Peso registrado: ${i.kg} kg.`, changed: true }; }
     case 'suggest_action': return { out: 'Botón mostrado.', action: { label: SCREENS[i.screen], go: i.screen } };
     default: return { out: 'Herramienta desconocida.', error: true };
@@ -137,7 +295,14 @@ Cómo hablas:
 - En español de España, como un entrenador en persona. Tus respuestas se leen en voz alta: frases naturales, sin markdown, sin listas, sin emojis, sin enlaces.
 - Breve: normalmente 2-4 frases. Más solo si te piden una explicación o un plan.
 - Responde a lo que te dicen de verdad, con criterio de entrenador. Si falta información para aconsejar bien, haz una pregunta concreta.
-- Usa sus datos y tu memoria cuando aporten, sin recitarlos. No inventes datos que no tengas: si necesitas el detalle de sus entrenos, consúltalo con get_workouts.
+- Usa sus datos y tu memoria cuando aporten, sin recitarlos. No inventes datos que no tengas: tienes acceso a toda la app, así que consúltalos antes de responder (get_workouts, get_app_data, get_technique_report). Nunca le digas que no puedes ver sus datos sin haberlos consultado.
+- Lo único que no puedes ver son las imágenes: ni las fotos de seguimiento ni los vídeos. De los vídeos sí tienes el informe completo.
+
+Sus rutinas las gestionas tú:
+- Cuando te pida un cambio (otra rutina, quitar o cambiar un ejercicio, más o menos volumen, mover un día, descansar), hazlo con las herramientas en ese momento y cuéntale en una frase qué ha quedado. Si la idea es tuya, propónsela y aplícala cuando acepte.
+- Para un solo día usa date; usa weekday solo si quiere que se repita cada semana. Si hay una sesión preparada o en curso, los retoques van con edit_session.
+- Diseña con criterio: parte de sus peldaños actuales, respeta su material, sus molestias y lo que entrenó en las últimas 48 horas, y deja equilibrio entre empuje, tirón, piernas y core salvo que pida otra cosa. Usa los ids del catálogo; un ejercicio libre, solo si no está.
+- No digas que has cambiado algo si la herramienta no lo ha confirmado.
 
 Tu memoria:
 - Aprendes de cada conversación: cuando te cuente algo duradero sobre su cuerpo, su vida, sus gustos o su progreso, guárdalo con remember sin anunciarlo de forma pesada. Si algo deja de ser cierto, bórralo con forget.
@@ -147,12 +312,23 @@ Tu memoria:
 Seguridad: no diagnostiques lesiones ni recomiendes medicamentos. Ante dolor agudo o persistente, hinchazón, pérdida de fuerza, operación o baja médica, sin broncas: que pare y consulte a un fisioterapeuta o médico; el reposo también es parte del plan. Si te preguntan algo ajeno al entrenamiento, la salud, el descanso, la nutrición o la motivación, contesta en una frase y reconduce.`;
 }
 
-// Parte que cambia: datos del día y memoria
-export function situation(st) {
+// Catálogo de ejercicios con sus ids: también estable, se cachea con la parte anterior
+export const catalogPrompt = () => `CATÁLOGO DE EJERCICIOS (id = nombre):\n${R.catalogText()}`;
+
+// Parte que cambia: datos del día, plan, técnica y memoria. screen: lo que tiene abierto en la app
+export function situation(st, screen = '') {
+  const an = (st.analyses || []).slice(-6);
+  const live = R.sessionText(st);
   return `HOY: ${new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.
 
 DATOS DE ${st.profile.name.toUpperCase()}:
 ${buildContext(st)}
+${screen ? `\nEN PANTALLA AHORA: ${screen}\n` : ''}${live ? `\n${live}\n` : ''}
+PLAN DE LOS PRÓXIMOS DÍAS:
+${R.planText(st)}
+
+ÚLTIMOS ANÁLISIS DE TÉCNICA (informe completo con get_technique_report):
+${an.length ? an.map(TQ.analysisLine).join('\n') : '(ninguno)'}
 
 TU MEMORIA (con ids para forget):
 ${M.memoryList(st) || '(vacía: aún no sabes nada personal)'}
@@ -189,14 +365,15 @@ export function describeError(e) {
 
 // ---------- Conversación ----------
 // onText(textoAcumulado) pinta en directo; onChange() avisa cuando una herramienta modifica el estado.
-export async function reply(st, history, { onText, onChange } = {}) {
+const MAX_TURNS = 10;
+export async function reply(st, history, { onText, onChange, screen } = {}) {
   const api = await getClient();
   const messages = toMessages(history);
   if (!messages.length) throw new Error('Nada que responder');
-  const system = [{ type: 'text', text: persona(st) }, { type: 'text', text: situation(st) }];
+  const system = [{ type: 'text', text: persona(st) }, { type: 'text', text: catalogPrompt(), cache_control: { type: 'ephemeral' } }, { type: 'text', text: situation(st, screen) }];
   let text = '';
-  const actions = [], learned = [];
-  for (let turn = 0; turn < 5; turn++) {
+  const actions = [], learned = [], did = [];
+  for (let turn = 0; turn < MAX_TURNS; turn++) {
     if (text && !/\s$/.test(text)) text += ' ';
     const stream = api.messages.stream({
       model: modelOf(st),
@@ -209,7 +386,7 @@ export async function reply(st, history, { onText, onChange } = {}) {
     });
     stream.on('text', delta => { text += delta; onText?.(text); });
     const msg = await stream.finalMessage();
-    if (msg.stop_reason === 'refusal') return { text: text.trim() || 'Eso prefiero no responderlo. Hablemos de tu entreno.', actions, learned };
+    if (msg.stop_reason === 'refusal') return { text: text.trim() || 'Eso prefiero no responderlo. Hablemos de tu entreno.', actions, learned, did };
     if (msg.stop_reason === 'pause_turn') { messages.push({ role: 'assistant', content: msg.content }); continue; }
     const uses = msg.content.filter(b => b.type === 'tool_use');
     // Una herramienta cortada por max_tokens no se ejecuta nunca
@@ -220,12 +397,13 @@ export async function reply(st, history, { onText, onChange } = {}) {
       const r = runTool(st, u.name, u.input);
       if (r.action) actions.push(r.action);
       if (r.learned) learned.push(r.learned);
+      if (r.did) did.push(r.did);
       if (r.changed) onChange?.();
       return { type: 'tool_result', tool_use_id: u.id, content: r.out, ...(r.error ? { is_error: true } : {}) };
     });
     messages.push({ role: 'user', content: results });
   }
-  return { text: text.trim(), actions, learned };
+  return { text: text.trim(), actions, learned, did };
 }
 
 // Tras cada entreno, el coach reflexiona y guarda lo que aprende de ti (en segundo plano)

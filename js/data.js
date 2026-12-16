@@ -434,6 +434,7 @@ export const MODES = {
   quality: { label: 'Día de calidad', emoji: '🎯', desc: 'Con poca energía o mal sueño la fuerza máxima cae, pero el control no. Mismo trabajo, otro estímulo: tempo lento, excéntricas y tensión. Más tiempo bajo tensión, menos riesgo.' },
   fatigue: { label: 'Cambio de estímulo', emoji: '🔄', desc: 'Tus últimas sesiones han sido muy exigentes. Si sigues apretando igual te estancas. Hoy toca tempo e isométricos para seguir progresando sin acumular fatiga.' },
   reentry: { label: 'Re-entrada', emoji: '🔁', desc: 'Llevas demasiados días sin entrenar. Hoy re-evaluamos: haces tu nivel actual y vemos dónde estás de verdad. Sin heroicidades, pero sin regalar nada.' },
+  coach: { label: 'Rutina de tu entrenador', emoji: '🤝', desc: 'La que acordasteis en el chat. Los ejercicios que coinciden con tu peldaño actual y su dosis cuentan para subir de nivel.' },
   mygym: { label: 'Rutina MyGym', emoji: '🏋️', desc: 'Rutina traída de MyGym. Cuenta como entreno y se sincroniza, pero no mueve tus escaleras: los niveles solo los sube el coach.' },
 };
 

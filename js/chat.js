@@ -174,6 +174,8 @@ function medicalRestReply(st) {
 }
 
 const RULES = [
+  // Sin Claude no puedo entender qué cambiar: lo digo claro en vez de fingir
+  { re: /\b(cambia(me|r)?|modifica(me|r)?|ajusta(me|r)?|quita(me|r)?|anade(me)?|anadir|sustituye(me)?|sustituir|hazme|preparame|creame|mueve(me)?)\b.*\b(rutinas?|entrenos?|entrenamientos?|sesion|ejercicios?)\b/, fn: () => ({ text: 'Para cambiar tus rutinas hablando necesito estar conectado a Claude. Conéctame en tu perfil con tu clave de API y te las preparo, las cambio o muevo días desde aquí mismo.', mood: 'thinking', action: { label: '🧠 Conectar a Claude', go: 'profile' } }) },
   { re: /(operad|me opere|operarme|operacion|cirugia|intervencion quirurgica|reposo|baja medica|convalecen|postoperatorio|me han dado puntos)/, fn: medicalRestReply },
   { re: /^(hola|buenas|hey|ey|que tal|buenos dias|buenas tardes|buenas noches|holi)\b/, fn: st => {
     const m = C.coachMessage(st);

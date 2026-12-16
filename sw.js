@@ -1,8 +1,8 @@
 // Service worker: offline + recordatorios en segundo plano
-const VERSION = 'cc-v23'; // súbelo al cambiar archivos
+const VERSION = 'cc-v24'; // súbelo al cambiar archivos
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
-  './js/app.js', './js/coach.js', './js/data.js', './js/store.js', './js/pose.js', './js/trainer.js', './js/chat.js', './js/mascot.js', './js/memory.js', './js/program.js', './js/exinfo.js', './js/figure.js', './js/speech.js', './js/coaches.js', './js/mygym.js', './js/mygym-map.js', './js/mygym-config.js', './js/mygym-catalog.js', './js/photos.js', './js/photo-db.js', './js/neural-voice.js', './js/voice-worker.js', './js/brain.js',
+  './js/app.js', './js/coach.js', './js/data.js', './js/store.js', './js/pose.js', './js/trainer.js', './js/chat.js', './js/mascot.js', './js/memory.js', './js/program.js', './js/exinfo.js', './js/figure.js', './js/speech.js', './js/coaches.js', './js/mygym.js', './js/mygym-map.js', './js/mygym-config.js', './js/mygym-catalog.js', './js/photos.js', './js/photo-db.js', './js/neural-voice.js', './js/voice-worker.js', './js/brain.js', './js/routines.js', './js/technique.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-180.png',
 ];
 
@@ -47,7 +47,11 @@ async function remind() {
   const last = m.lastWorkout ? new Date(m.lastWorkout) : null;
   if (last && dayKey(last) === dayKey(now)) return;
   const days = last ? Math.round((now - last) / 864e5) : null;
-  const trainingDay = (m.trainingDays || []).includes(now.getDay());
+  // Lo acordado en el chat para hoy (rutina o descanso) manda sobre los días fijos
+  const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const planned = m.planDates?.[iso];
+  if (planned === false) return;
+  const trainingDay = planned ?? (m.trainingDays || []).includes(now.getDay());
   if (!trainingDay && (days == null || days < 3)) return;
   const duro = m.tone !== 'suave';
   let body;

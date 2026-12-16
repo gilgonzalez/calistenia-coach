@@ -6,6 +6,7 @@ import {
 import { sessionTracks, checkStage, stageInfo, stalledGoals } from './program.js';
 import { sectionSteps, externalLoad, FEELING_LABEL } from './mygym-map.js';
 import { photoDue } from './photos.js';
+import { routineFor, itemToBlock } from './routines.js';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const dayKey = (d = new Date()) => {
@@ -37,7 +38,7 @@ function restFor(ex, intent) {
   return 90;
 }
 
-function makeBlock(ex, track, level, intent = 'main') {
+export function makeBlock(ex, track, level, intent = 'main') {
   return {
     uid: uid(), track, level, intent, exId: ex.id, name: ex.name, type: ex.type, side: ex.side,
     desc: ex.desc, cues: ex.cues || [], mistakes: ex.mistakes || [], joints: ex.joints || [],
@@ -66,9 +67,66 @@ export function nextTemplate(state) {
   return order[(i + 1) % order.length];
 }
 
+// Cambia un ejercicio que carga una zona con molestias por su variante (o null si no hace falta)
+function swapForPain(b, pains) {
+  for (const z of pains) {
+    const sw = PAIN_SWAP[z]?.[b.track];
+    if (!sw || !b.joints.includes(z)) continue;
+    const label = `${b.name} (${PAIN_ZONES[z].toLowerCase()})`;
+    if (sw.mod) return { label, block: { ...b, name: b.name + sw.mod, cues: [sw.cue, ...b.cues], tag: 'Adaptado' } };
+    return { label, block: { ...makeBlock(sw, b.track, b.level, 'adapted'), tag: 'Sustituido' } };
+  }
+  return null;
+}
+
+// Calentamiento según lo que se va a cargar
+function warmupFor(blocks) {
+  const tracks = new Set(blocks.map(b => b.track));
+  const warmup = [...WARMUP.general];
+  if (tracks.has('push') || tracks.has('handstand') || tracks.has('dips')) warmup.push(WARMUP.wrist);
+  if (tracks.has('pull') || tracks.has('dips')) warmup.push(WARMUP.scap);
+  if (tracks.has('handstand')) warmup.push(WARMUP.shoulder);
+  if (tracks.has('legs')) warmup.push(WARMUP.hips);
+  return warmup;
+}
+
+// Rutina acordada en el chat: se respeta tal cual; solo se cambian los ejercicios que cargan una zona con molestias.
+// No mueve la rotación A/B/C (template null).
+function buildRoutineSession(state, routine, ck) {
+  const notes = [{ icon: '🤝', text: `Rutina acordada con tu entrenador: ${routine.title}.${routine.note ? ` ${routine.note}` : ''}` }];
+  const pains = ck.pain || [];
+  const swapped = [];
+  const blocks = routine.items.map(x => itemToBlock(state, x)).map(b => {
+    const sw = swapForPain(b, pains);
+    if (!sw) return b;
+    swapped.push(sw.label);
+    return sw.block;
+  });
+  if (pains.length) {
+    const zones = pains.map(z => PAIN_ZONES[z].toLowerCase()).join(', ');
+    notes.push({ icon: '🩹', text: `Molestias en ${zones}: ${swapped.length ? `he sustituido ${swapped.join('; ')} por variantes sin cargar la zona.` : 'no he tenido que sustituir nada.'} Si el dolor es agudo o va a más, para y consulta a un profesional.` });
+  }
+  if (ck.energy <= 2 || ck.sleep <= 2 || Math.max(0, ...Object.values(ck.soreness || {})) >= 2) {
+    notes.push({ icon: '💬', text: 'Hoy no llegas fresco y esta rutina la pactamos tal cual. Si la quieres más suave, dímelo en el chat y la ajusto.' });
+  }
+  const short = ck.time <= 20;
+  if (short) {
+    blocks.forEach(b => { b.rest = Math.min(b.rest, 60); });
+    notes.push({ icon: '⏱️', text: 'Solo 20 minutos: superseries por parejas con descansos cortos.' });
+  }
+  const warmup = warmupFor(blocks);
+  return {
+    id: uid(), createdAt: new Date().toISOString(), template: null, templateName: routine.title, title: routine.title,
+    mode: 'coach', format: short ? 'superset' : 'normal', notes, cycle: cycleInfo(state),
+    warmup: short ? warmup.slice(0, 4) : warmup, blocks, cooldown: COOLDOWN, checkin: ck,
+  };
+}
+
 // ---------- Construcción adaptada de la sesión ----------
 
 export function buildSession(state, ck) {
+  const routine = routineFor(state);
+  if (routine?.items?.length) return buildRoutineSession(state, routine, ck);
   const h = analyzeHistory(state);
   const tpl = nextTemplate(state);
   const lvl = t => state.levels[t] ?? 0;
@@ -118,14 +176,10 @@ export function buildSession(state, ck) {
   if (pains.length) {
     const swapped = [];
     blocks = blocks.map(b => {
-      for (const z of pains) {
-        const sw = PAIN_SWAP[z]?.[b.track];
-        if (!sw || !b.joints.includes(z)) continue;
-        swapped.push(`${b.name} (${PAIN_ZONES[z].toLowerCase()})`);
-        if (sw.mod) return { ...b, name: b.name + sw.mod, cues: [sw.cue, ...b.cues], tag: 'Adaptado' };
-        return { ...makeBlock(sw, b.track, b.level, 'adapted'), tag: 'Sustituido' };
-      }
-      return b;
+      const sw = swapForPain(b, pains);
+      if (!sw) return b;
+      swapped.push(sw.label);
+      return sw.block;
     });
     const zones = pains.map(z => PAIN_ZONES[z].toLowerCase()).join(', ');
     notes.push({
@@ -304,13 +358,7 @@ export function buildSession(state, ck) {
   // Referencias: lo que hiciste la última vez y tu récord
   blocks.forEach(b => { b.prev = lastPerf(state, b.exId, b.name); b.pr = state.prs?.[b.exId]?.best ?? null; });
 
-  // Calentamiento según lo que se va a cargar
-  const tracks = new Set(blocks.map(b => b.track));
-  const warmup = [...WARMUP.general];
-  if (tracks.has('push') || tracks.has('handstand') || tracks.has('dips')) warmup.push(WARMUP.wrist);
-  if (tracks.has('pull') || tracks.has('dips')) warmup.push(WARMUP.scap);
-  if (tracks.has('handstand')) warmup.push(WARMUP.shoulder);
-  if (tracks.has('legs')) warmup.push(WARMUP.hips);
+  const warmup = warmupFor(blocks);
 
   return {
     id: uid(), createdAt: new Date().toISOString(), template: tpl, templateName: TEMPLATES[tpl].name,
@@ -454,6 +502,7 @@ export function finishSession(state, session, startedAt) {
     xp: 0,
   };
   // Rutina de MyGym: se registra contra ese workout al sincronizar
+  if (session.mode === 'coach') w.title = session.title;
   if (session.source === 'mygym') Object.assign(w, { source: 'mygym', mgWorkoutId: session.mgWorkoutId, title: session.title });
   // Récords personales (mejor serie por ejercicio)
   state.prs = state.prs || {};
@@ -653,6 +702,9 @@ export function testDue(state) {
 // ---------- El coach habla ----------
 
 export function isTrainingDay(state, d = new Date()) {
+  // Lo acordado en el chat para esa fecha (rutina o descanso) manda sobre los días fijos
+  const r = state.routines?.dates?.[dayKey(d)];
+  if (r) return !r.rest;
   return (state.profile?.trainingDays || []).includes(d.getDay());
 }
 

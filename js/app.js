@@ -1,6 +1,6 @@
 import {
   TRACKS, TRACK_ORDER, ACHIEVEMENTS, TIER_LABEL, RPE_OPTIONS, MOBILITY, TEST_FIELDS, PAIN_ZONES,
-  EQUIP_LABEL, WEEKDAYS, RANKS, COOLDOWN, YT, GOALS,
+  EQUIP_LABEL, WEEKDAYS, WEEKDAYS_LONG, RANKS, COOLDOWN, YT, GOALS,
 } from './data.js';
 import * as P from './pose.js';
 import * as T from './trainer.js';
@@ -20,6 +20,8 @@ import * as PH from './photos.js';
 import * as PDB from './photo-db.js';
 import * as NV from './neural-voice.js';
 import * as BR from './brain.js';
+import * as RT from './routines.js';
+import * as TQ from './technique.js';
 
 let S = load();
 const ui = { ck: null, summary: null, testResult: null, test: {}, ob: null, cur: null, curKey: null, beeped: false, confirm: null, routine: null, an: null, editing: null, spoken: null, chatBusy: false, rec: null };
@@ -245,7 +247,7 @@ function vHome() {
   const week = [...Array(7)].map((_, i) => {
     const d = new Date(ws); d.setDate(ws.getDate() + i);
     const k = C.dayKey(d);
-    const planned = p.trainingDays.includes(d.getDay());
+    const planned = C.isTrainingDay(S, d);
     const done = doneDays.has(k + 'T'), mob = doneDays.has(k + 'M');
     const past = k < C.dayKey() && k >= C.dayKey(p.createdAt);
     const cls = done ? 'done' : mob ? 'mob' : planned && past ? 'miss' : planned ? 'plan' : '';
@@ -276,6 +278,7 @@ function vHome() {
       <p>${esc(msg.text)}</p>
       ${msg.extra.map(e => `<p class="coach-extra">• ${esc(e)}</p>`).join('')}
     </section>
+    ${todayRoutineCard()}
     ${cta}
     ${PH.photoDue(S).due ? photoHomeCard() : ''}
     ${review ? `<section class="card review ${review.level}">
@@ -329,6 +332,29 @@ function vHome() {
     <section class="card tip"><span>${tip.icon}</span><div><b>Consejo del coach</b><p class="small">${esc(tip.text)}</p></div></section>
     ${last ? `<section class="card row between" data-a="go" data-r="workout/${last.id}"><div><b>Último entreno</b><div class="muted small">${fmtDate(last.date)} · ${C.modeInfo(last.mode).emoji} ${C.modeInfo(last.mode).label} · ${last.duration} min · +${last.xp} XP</div></div><span class="chev">›</span></section>` : ''}
   `, 'home');
+}
+
+// Lo que el entrenador ha puesto para hoy desde el chat
+function todayRoutineCard() {
+  const r = RT.routineFor(S);
+  if (!r || C.training(S).some(w => C.dayKey(w.date) === C.dayKey())) return '';
+  if (r.rest) return `<section class="card"><b>🤝 Hoy descansas</b><p class="muted small">Lo acordaste con ${esc(CO.coachName(S))}.</p></section>`;
+  if (!C.isTrainingDay(S)) return '';
+  return `<section class="card"><b>🤝 Rutina de hoy: ${esc(r.title)}</b>
+    <ul class="plain">${r.items.map(x => `<li>${esc(RT.itemText(x))}</li>`).join('')}</ul>
+    ${r.note ? `<p class="muted small">${esc(r.note)}</p>` : ''}</section>`;
+}
+
+// Rutinas y descansos acordados en el chat, con opción de quitarlos
+function routinesSection() {
+  const { week = {}, dates = {} } = S.routines || {};
+  const rows = [
+    ...[1, 2, 3, 4, 5, 6, 0].filter(d => week[d]).map(d => ({ r: week[d], when: `Todos los ${WEEKDAYS_LONG[d]}`, attr: `data-day="${d}"` })),
+    ...Object.keys(dates).filter(k => k >= C.dayKey()).sort().map(k => ({ r: dates[k], when: k === C.dayKey() ? 'Hoy' : fmtDate(`${k}T12:00`), attr: `data-date="${k}"` })),
+  ];
+  return `<h3 class="sec-title">Rutinas acordadas con ${esc(CO.coachName(S))}</h3>
+    ${rows.length ? `<section class="card">${rows.map(({ r, when, attr }) => `<div class="mem-item"><span>${r.rest ? '😴' : '🤝'}</span><div class="grow"><b>${esc(when)}</b> · ${esc(r.rest ? 'Descanso' : r.title)}${r.rest ? '' : `<div class="muted small">${r.items.map(x => esc(RT.itemText(x))).join(' · ')}</div>`}</div><button class="mem-x" data-a="routine-del" ${attr} aria-label="Quitar y volver al plan automático">✕</button></div>`).join('')}</section>`
+      : `<p class="muted small">${BR.enabled(S) ? 'Aún ninguna: tus sesiones las prepara el motor. Pídele en el chat que te monte una rutina, cambie un ejercicio o mueva un día.' : `Conecta a ${esc(CO.coachName(S))} con Claude en tu perfil para pedirle rutinas y cambios desde el chat.`}</p>`}`;
 }
 
 // ---------- Check-in ----------
@@ -424,6 +450,7 @@ function vPreview() {
       return `${S.settings.mygymFirst ? gym + here : here + gym}${mg.err ? `<p class="small warn-txt center">${esc(mg.err)}</p>` : ''}
         <p class="muted small center">En MyGym la rutina usa sus ejercicios con vídeo. Al volver te preguntaré cómo fue para ajustar tus niveles.</p>`;
     })()}
+    ${BR.enabled(S) ? `<button class="btn ghost" data-a="bz-open">💬 Cambiar algo con ${esc(CO.coachName(S))}</button>` : ''}
     <button class="btn ghost" data-a="discard">Descartar</button>
   `);
 }
@@ -692,6 +719,7 @@ function vProgram() {
   return page(`
     <header class="top"><h1>Programa</h1></header>
     ${top}
+    ${routinesSection()}
     <h3 class="sec-title">Tus escaleras</h3>
     <p class="muted small">Toca cualquier peldaño para ver su ficha. 🏁 marca la meta de tu etapa.</p>
     ${TRACK_ORDER.map(t => {
@@ -1085,7 +1113,7 @@ function vTech() {
     <label class="field">Otro ejercicio
       <select id="tech-other"><option value="">Elige…</option>${TRACK_ORDER.map(t => `<optgroup label="${TRACKS[t].name}">${all.filter(e => e.track === t).map(e => `<option value="${e.id}">${esc(e.name)}</option>`).join('')}</optgroup>`).join('')}</select>
     </label>
-    ${hist.length ? `<h3>Historial de análisis</h3>${hist.slice(0, 20).map(h => `<div class="list-item"><span class="score-sm ${h.score >= 80 ? 'ok' : h.score >= 55 ? 'mid' : 'low'}">${h.score}</span><div class="grow"><b>${esc(h.name)}</b><div class="muted small">${fmtDate(h.date)} · ${h.reps ? `${h.reps} reps` : h.hold ? `${h.hold.duration}s` : ''}${h.issues[0] ? ` · ${esc(h.issues[0].title)}` : ' · sin errores'}</div></div></div>`).join('')}` : ''}
+    ${hist.length ? `<h3>Historial de análisis</h3>${hist.map(analysisItem).join('')}` : ''}
   `, 'tech');
 }
 
@@ -1097,6 +1125,7 @@ function vAnalyze(exId) {
   const isHold = ['plank', 'handstand', 'lsit'].includes(P.ANALYSIS[exId][0]);
   const back = S.active?.started ? 'run' : 'tech';
   const r = an.res;
+  const past = (S.analyses || []).filter(a => a.exId === exId).reverse();
   return page(`
     <header class="top"><button class="back" data-a="go" data-r="${back}">‹</button><h2>${esc(ex.name)}</h2></header>
     ${an.status !== 'done' ? `<section class="card">
@@ -1116,23 +1145,52 @@ function vAnalyze(exId) {
       <button class="btn primary big" data-a="an-run" id="an-run" ${an.status === 'loading' || an.status === 'processing' ? 'disabled' : ''}>🔍 Analizar técnica</button>
       <p class="muted small center">La primera vez descarga el modelo de detección de postura (~10 MB).</p>` : ''}
     ${r ? `
-      <section class="an-score">
-        <div class="score ${r.score >= 80 ? 'ok' : r.score >= 55 ? 'mid' : 'low'}">${r.score}<small>/100</small></div>
-        <div>${r.repCount ? `<b>${r.repCount} repeticiones detectadas</b>` : r.hold ? `<b>${r.hold.duration} s de mantenimiento</b><div class="small muted">${r.hold.goodSecs} s con buena forma (${r.hold.goodPct}%)</div>` : ''}
-          ${r.failed ? '' : `<div class="small muted">Vista: ${r.view === 'side' ? 'lateral' : r.view === 'front' ? 'frontal' : 'diagonal'}</div>`}</div>
-      </section>
-      ${r.notes.map(n => `<p class="small warn-txt">ℹ️ ${esc(n)}</p>`).join('')}
-      ${r.reps.length ? `<div class="rep-chips">${r.reps.map(x => `<button class="${x.flags.length ? 'bad' : 'ok'}" data-a="an-seek" data-t="${x.bottomT}">Rep ${x.i}${x.flags.length ? ' ⚠️' : ' ✓'}</button>`).join('')}</div>` : ''}
-      ${r.issues.map(i => `<section class="card issue ${i.level}">
-        <b>${i.level === 'good' ? '✅' : i.level === 'bad' ? '❌' : '⚠️'} ${esc(i.title)}</b>
-        <p class="small">${esc(i.detail)}</p>
-        <p class="small fix">👉 ${esc(i.fix)}</p>
-        ${i.reps.length ? `<div class="rep-chips small">${i.reps.map(n => `<button data-a="an-seek" data-t="${r.reps[n - 1].bottomT}">Ver rep ${n}</button>`).join('')}</div>` : ''}
-      </section>`).join('')}
-      ${r.chart ? `<section class="card"><b>${esc(r.chart.label)}</b>${seriesChart(r.chart, r.reps)}</section>` : ''}
+      ${reportBody(r, true)}
+      ${r.failed ? '' : askCoachBtn()}
       <button class="btn ghost big" data-a="an-reset">Analizar otro vídeo</button>
-      <p class="muted small">El análisis mide ángulos en 2D desde un solo punto de vista: es una guía muy útil, no un juez infalible. Ante dolor, consulta a un profesional.</p>` : ''}
+      ${AN_DISCLAIMER}` : ''}
+    ${!r && past.length ? `<h3>Tus informes de este ejercicio</h3>${past.map(analysisItem).join('')}` : ''}
   `);
+}
+
+const AN_DISCLAIMER = '<p class="muted small">El análisis mide ángulos en 2D desde un solo punto de vista: es una guía muy útil, no un juez infalible. Ante dolor, consulta a un profesional.</p>';
+const askCoachBtn = () => `<button class="btn primary" data-a="bz-open">💬 Comentarlo con ${esc(CO.coachName(S))}</button>`;
+
+const analysisItem = h => `<a class="list-item" href="#/report/${h.id}"><span class="score-sm ${h.score >= 80 ? 'ok' : h.score >= 55 ? 'mid' : 'low'}">${h.score}</span><div class="grow"><b>${esc(h.name)}</b><div class="muted small">${fmtDate(h.date)}${h.reps ? ` · ${h.reps} reps` : h.hold ? ` · ${h.hold.duration}s` : ''}${h.issues[0] ? ` · ${esc(h.issues[0].title)}` : ' · sin errores'}</div></div><span class="chev">›</span></a>`;
+
+// Cuerpo del informe: el mismo al analizar y al abrirlo desde el historial.
+// seek: hay vídeo cargado, así que las repeticiones saltan a su momento.
+function reportBody(r, seek) {
+  const chip = (x, label, cls = '') => (seek ? `<button class="${cls}" data-a="an-seek" data-t="${x.bottomT}">${label}</button>` : `<span class="${cls}">${label}</span>`);
+  return `<section class="an-score">
+      <div class="score ${r.score >= 80 ? 'ok' : r.score >= 55 ? 'mid' : 'low'}">${r.score}<small>/100</small></div>
+      <div>${r.repCount ? `<b>${r.repCount} repeticiones detectadas</b>` : r.hold ? `<b>${r.hold.duration} s de mantenimiento</b><div class="small muted">${r.hold.goodSecs} s con buena forma (${r.hold.goodPct}%)</div>` : ''}
+        ${r.failed || !r.view ? '' : `<div class="small muted">Vista: ${TQ.VIEW_NAMES[r.view] || 'diagonal'}</div>`}</div>
+    </section>
+    ${r.notes.map(n => `<p class="small warn-txt">ℹ️ ${esc(n)}</p>`).join('')}
+    ${r.reps.length ? `<div class="rep-chips">${r.reps.map(x => chip(x, `Rep ${x.i}${x.flags.length ? ' ⚠️' : ' ✓'}`, x.flags.length ? 'bad' : 'ok')).join('')}</div>` : ''}
+    ${r.issues.map(i => `<section class="card issue ${i.level}">
+      <b>${i.level === 'good' ? '✅' : i.level === 'bad' ? '❌' : '⚠️'} ${esc(i.title)}</b>
+      ${i.detail ? `<p class="small">${esc(i.detail)}</p>` : ''}
+      <p class="small fix">👉 ${esc(i.fix)}</p>
+      ${i.reps.length ? `<div class="rep-chips small">${i.reps.map(n => chip(r.reps[n - 1], `${seek ? 'Ver rep' : 'Rep'} ${n}`)).join('')}</div>` : ''}
+    </section>`).join('')}
+    ${r.chart ? `<section class="card"><b>${esc(r.chart.label)}</b>${seriesChart(r.chart, r.reps)}</section>` : ''}`;
+}
+
+// Informe guardado, abierto desde el historial
+function vReport(id) {
+  const a = (S.analyses || []).find(x => x.id === id);
+  if (!a) { go('tech'); return ''; }
+  const r = TQ.expand(a);
+  return page(`
+    <header class="top"><button class="back" data-a="go" data-r="tech">‹</button><div class="grow" style="margin-left:12px"><h2>${esc(a.name)}</h2><div class="muted small">${new Date(a.date).toLocaleString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</div></div></header>
+    ${reportBody(r, false)}
+    ${r.legacy ? `<p class="small muted">Este análisis es anterior a los informes completos: ${r.issues.length ? 'solo se guardó este resumen' : 'solo se guardó la nota, sin errores detectados'}. Los nuevos se guardan enteros.</p>` : ''}
+    ${askCoachBtn()}
+    ${P.ANALYSIS[a.exId] ? `<button class="btn ghost" data-a="an-again" data-id="${a.exId}">📹 Analizar un vídeo nuevo</button>` : ''}
+    ${AN_DISCLAIMER}
+  `, 'tech');
 }
 
 function seriesChart(ch, reps) {
@@ -1222,11 +1280,8 @@ async function runAnalysis() {
     an.status = 'done';
     if (an.res.failed) { rerender(); return; }
     const ex = exById(an.exId);
-    S.analyses = S.analyses || [];
-    S.analyses.push({
-      id: C.uid(), date: new Date().toISOString(), exId: an.exId, name: ex.name, score: an.res.score, reps: an.res.repCount, hold: an.res.hold,
-      issues: an.res.issues.filter(i => i.level !== 'good').map(i => ({ level: i.level, title: i.title, fix: i.fix })),
-    });
+    an.id = C.uid();
+    TQ.addAnalysis(S, TQ.makeAnalysis({ id: an.id, exId: an.exId, name: ex.name, res: an.res }));
     const fresh = C.checkAchievements(S);
     S.xp += 20 + fresh.length * 50;
     persist();
@@ -1255,12 +1310,39 @@ function screenCtx() {
     const b = st && a.session.blocks[st.b];
     if (b) return { kind: a.phase === 'rest' ? 'rest' : 'set', b, st };
   }
-  if (name === 'analyze' && ui.an?.res && !ui.an.res.failed) return { kind: 'analysis', ex: exById(arg) };
+  if (name === 'analyze' && ui.an?.res && !ui.an.res.failed) return { kind: 'analysis', ex: exById(arg), res: ui.an.res, id: ui.an.id };
+  if (name === 'report') {
+    const a = (S.analyses || []).find(x => x.id === arg);
+    if (a) return { kind: 'analysis', ex: { name: a.name }, res: TQ.expand(a), id: a.id };
+  }
   if (name === 'preview' && a && !a.started) return { kind: 'preview' };
   if (name === 'summary' && ui.summary) return { kind: 'summary' };
   if (name === 'checkin') return { kind: 'checkin' };
   if (name === 'routine' && ui.routine) return { kind: 'routine' };
   return { kind: 'general' };
+}
+
+// Lo que tiene abierto, para que el entrenador sepa de qué le habla
+const SCREEN_NAMES = { home: 'inicio', program: 'programa', progress: 'programa', history: 'historial de entrenos', tech: 'técnica', medals: 'logros', profile: 'perfil', photos: 'seguimiento visual', test: 'evaluación', mobility: 'movilidad', mygym: 'MyGym' };
+function screenText() {
+  const [name, arg] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
+  const ctx = screenCtx();
+  if (ctx.kind === 'analysis') return `el informe de técnica [${ctx.id}] de ${ctx.ex?.name}`;
+  if (ctx.kind === 'set' || ctx.kind === 'rest') return `entreno en curso, ${ctx.kind === 'rest' ? 'descansando antes de' : 'en'} ${ctx.b.name}, serie ${ctx.st.s + 1} de ${ctx.b.targets.length}`;
+  if (ctx.kind === 'preview') return 'la vista previa de la sesión de hoy';
+  if (ctx.kind === 'checkin') return 'el check-in previo al entreno';
+  if (ctx.kind === 'summary') return `el resumen del entreno que acaba de terminar: ${ui.summary.verdict}`;
+  if (name === 'workout') { const w = S.workouts.find(x => x.id === arg); return w ? `el detalle de este entreno: ${BR.fmtWorkout(w)}` : ''; }
+  if (name === 'ex') return `la ficha de ${exById(arg)?.name || 'un ejercicio'}`;
+  return SCREEN_NAMES[name] || '';
+}
+
+// Tras un cambio hecho desde el chat se repinta lo que hay debajo (salvo pantallas con formularios a medias)
+function refreshUnder() {
+  persist();
+  ui.curKey = null;
+  const name = (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
+  if (['home', 'program', 'progress', 'preview', 'run'].includes(name)) rerender();
 }
 
 function ctxChips(ctx) {
@@ -1270,10 +1352,10 @@ function ctxChips(ctx) {
     return c;
   }
   if (ctx.kind === 'analysis') return [['📹 Explícame el análisis', 'analysis'], ['¿Cómo lo corrijo?', 'analysis']];
-  if (ctx.kind === 'preview') return [['¿Por qué esta sesión?', 'why'], ['¿Cuánto voy a tardar?', 'time']];
+  if (ctx.kind === 'preview') return [['¿Por qué esta sesión?', 'why'], ['¿Cuánto voy a tardar?', 'time'], ...(BR.enabled(S) ? [['Cámbiame un ejercicio', 'ask'], ['Hazla más corta', 'ask'], ['Hazla más dura', 'ask']] : [])];
   if (ctx.kind === 'summary') return [['¿Qué tal lo he hecho?', 'summary'], ['¿Qué mejoro la próxima vez?', 'summary']];
   if (ctx.kind === 'checkin') return [['¿Qué marco si estoy cansado?', 'checkin'], ['¿Y si me duele algo?', 'checkin']];
-  return CH.SUGGESTIONS.map(q => [q, 'ask']);
+  return [...(BR.enabled(S) ? ['Cámbiame la rutina de hoy', 'Organízame la semana', '¿Cómo va mi técnica?'] : []), ...CH.SUGGESTIONS].map(q => [q, 'ask']);
 }
 
 const bzPush = (msg) => { S.chat = S.chat || []; S.chat.push({ t: Date.now(), ...msg }); S.chat = S.chat.slice(-80); };
@@ -1327,14 +1409,14 @@ function closeBruno() { bz.open = false; T.hush(); ui.rec?.stop(); renderBruno()
 function brainSetup() {
   const name = esc(CO.coachName(S));
   if (BR.getKey()) {
-    return `<div class="brain-on"><p class="small">🧠 ${name} piensa con <b>Claude</b>: conversa de verdad, recuerda lo que le cuentas y aprende de cada entreno.</p>
+    return `<div class="brain-on"><p class="small">🧠 ${name} piensa con <b>Claude</b>: conversa de verdad, recuerda lo que le cuentas y aprende de cada entreno. Ve todos tus datos de la app y puede cambiar tus rutinas si se lo pides.</p>
       <label class="field">Modelo<select data-a-change="br-model">${BR.BRAIN_MODELS.map(m => `<option value="${m.id}" ${BR.modelOf(S) === m.id ? 'selected' : ''}>${m.label} · ${esc(m.desc)}</option>`).join('')}</select></label>
       <div class="row"><button class="btn ghost small" data-a="br-test">Probar conexión</button><button class="btn ghost small" data-a="br-off">${ui.confirm === 'br' ? '¿Seguro? Toca otra vez' : 'Desconectar'}</button></div>
       <p class="small muted" id="br-msg"></p></div>`;
   }
   return `<div class="brain-setup">
     <p class="small">Conecta a ${name} con <b>Claude</b> para que converse de verdad, recuerde lo que le cuentas, aprenda de tus entrenos y pueda ajustar tu plan.</p>
-    <p class="small muted">Necesitas una clave de API de Anthropic: créala en console.anthropic.com › API Keys (se paga por uso; con Haiku, céntimos al mes). La clave se guarda solo en este móvil. Para responderte, tus mensajes y un resumen de tus datos de entreno se envían a Anthropic.</p>
+    <p class="small muted">Necesitas una clave de API de Anthropic: créala en console.anthropic.com › API Keys (se paga por uso; con Haiku, céntimos al mes). La clave se guarda solo en este móvil. Para responderte, tus mensajes y los datos de la app que necesite (entrenos, rutinas, evaluaciones, informes de técnica, peso, molestias…) se envían a Anthropic. Las fotos y los vídeos, nunca.</p>
     <input id="br-key" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false">
     <label class="field">Modelo<select id="br-model">${BR.BRAIN_MODELS.map(m => `<option value="${m.id}" ${BR.modelOf(S) === m.id ? 'selected' : ''}>${m.label} · ${esc(m.desc)}</option>`).join('')}</select></label>
     <button class="btn primary small" data-a="br-save">Conectar</button>
@@ -1363,6 +1445,7 @@ function chatMsg(m, i) {
   if (m.role === 'user') return `<div class="msg me"><div class="bubble-me">${esc(m.text)}</div></div>`;
   return `<div class="msg bruno"><div class="bubble" ${m.pending ? 'id="msg-pending"' : ''}>
     ${m.pending && !m.text ? '<span class="typing"><i></i><i></i><i></i></span>' : `<span class="msg-text">${esc(m.text)}</span>`}
+    ${m.did?.length ? `<div class="learned did">✅ ${m.did.map(esc).join('<br>✅ ')}</div>` : ''}
     ${m.learned?.length ? `<div class="learned">🧠 Me lo apunto: ${esc(m.learned.join('; '))}</div>` : ''}
     ${m.err ? `<div class="small muted">Detalle: ${esc(m.err)}</div>` : ''}
     ${m.quick && !m.answered ? `<div class="quick">${m.quick.options.map(o => `<button data-a="bz-quick" data-i="${i}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>` : ''}
@@ -1470,8 +1553,8 @@ function sendChat(text) {
       const hist = S.chat.filter(m => !m.pending).slice(-24);
       const show = partial => { const el = document.getElementById('msg-pending'); if (el) { el.innerHTML = `<span class="msg-text">${esc(partial)}</span>`; scrollChat(); } };
       try {
-        const r = await BR.reply(S, hist, { onText: show, onChange: persist });
-        return { text: r.text || 'Te escucho. Cuéntame un poco más.', mood: CH.moodOf(r.text), actions: r.actions, learned: r.learned };
+        const r = await BR.reply(S, hist, { onText: show, onChange: refreshUnder, screen: screenText() });
+        return { text: r.text || (r.did.length ? 'Hecho.' : 'Te escucho. Cuéntame un poco más.'), mood: CH.moodOf(r.text), actions: r.actions, learned: r.learned, did: r.did };
       } catch (e) {
         console.error(e);
         const d = BR.describeError(e);
@@ -1517,7 +1600,8 @@ function sendChat(text) {
 function ctxAnswer(k, label) {
   const ctx = screenCtx();
   const a = S.active;
-  if (k === 'ask') return sendChat(label);
+  // Con Claude conectado, las preguntas de contexto las responde él con todos los datos delante
+  if (k === 'ask' || (BR.enabled(S) && ['analysis', 'why', 'summary'].includes(k))) return sendChat(label.replace(/^\S*\p{Extended_Pictographic}\S*\s/u, ''));
   brunoReply(async () => {
     await wait(350);
     if ((ctx.kind === 'set' || ctx.kind === 'rest') && a) {
@@ -1543,8 +1627,8 @@ function ctxAnswer(k, label) {
       }
       if (k === 'pain') return { mood: 'worried', text: '¿Dónde te duele? Si es un dolor punzante, para ya.', quick: { type: 'z', id: 'zone', options: ['Muñeca', 'Hombro', 'Codo', 'Rodilla', 'Espalda'] } };
     }
-    if (k === 'analysis' && ui.an?.res) {
-      const r = ui.an.res;
+    if (k === 'analysis' && ctx.res) {
+      const r = ctx.res;
       const bad = r.issues.filter(i => i.level !== 'good');
       return bad.length
         ? { mood: 'thinking', text: `Nota: ${r.score}/100${r.repCount ? ` en ${r.repCount} repeticiones` : ''}. Lo más importante: ${bad[0].title.toLowerCase()}. ${bad[0].fix}${bad[1] ? ` Después: ${bad[1].title.toLowerCase()}. ${bad[1].fix}` : ''} Corrige una cosa cada vez.` }
@@ -2064,7 +2148,7 @@ const VIEWS = {
   mygym: vMygym, 'mygym-w': vMygymWorkout, 'mygym-go': vMygymGo,
   home: vHome, checkin: vCheckin, preview: vPreview, run: vRun, summary: vSummary, program: vProgram, progress: vProgram, ex: vExercise, history: vHistory,
   workout: vWorkout, medals: vMedals, profile: vProfile, test: vTest, 'test-result': vTestResult, mobility: vMobility,
-  routine: vRoutine, tech: vTech, analyze: vAnalyze,
+  routine: vRoutine, tech: vTech, analyze: vAnalyze, report: vReport,
   chat: () => { setTimeout(() => { history.replaceState(null, '', '#/home'); render(); openBruno(); }); return ''; },
 };
 
@@ -2072,7 +2156,7 @@ function render() {
   const [name, arg] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
   let html;
   if (!S.profile) html = vOnboarding();
-  else if (S.active?.started && name !== 'run' && name !== 'home' && !['program', 'progress', 'ex', 'history', 'medals', 'profile', 'workout', 'tech', 'analyze', 'chat'].includes(name)) { go('run'); return; }
+  else if (S.active?.started && name !== 'run' && name !== 'home' && !['program', 'progress', 'ex', 'history', 'medals', 'profile', 'workout', 'tech', 'analyze', 'report', 'chat'].includes(name)) { go('run'); return; }
   else html = (VIEWS[name] || vHome)(arg);
   if (html) { $app.innerHTML = html; animateFigures($app); $app.querySelectorAll('.rungs').forEach(r => { const n = r.querySelector('.rung.now'); if (n) r.scrollLeft = Math.max(0, n.offsetLeft - r.offsetLeft - 120); }); }
   if (name === 'summary' && ui.summary && !ui.summary.celebrated) {
@@ -2158,7 +2242,7 @@ const actions = {
     ui.confirm = null;
     const d = defaultState();
     const wasProgram = !!S.program?.active;
-    for (const k of ['levels', 'progress', 'struggle', 'levelUps', 'workouts', 'tests', 'analyses', 'xp', 'achievements', 'active', 'lastTemplate', 'program', 'photos']) S[k] = d[k];
+    for (const k of ['levels', 'progress', 'struggle', 'levelUps', 'workouts', 'tests', 'analyses', 'xp', 'achievements', 'active', 'lastTemplate', 'program', 'photos', 'routines']) S[k] = d[k];
     PDB.forgetURLs(); PDB.clearPhotos().catch(() => { /* sin fotos */ }); // también las fotos del seguimiento visual
     if (wasProgram) PG.startProgram(S); // el programa vuelve a empezar desde la etapa 1
     if (S.mygym) { S.mygym.planned = {}; S.mygym.resetAt = new Date().toISOString(); } // no volver a traer entrenos de antes
@@ -2282,6 +2366,11 @@ const actions = {
   },
   'r-exit': () => { ui.routine = null; go('home'); },
   'an-run': () => runAnalysis(),
+  'an-again': el => { if (ui.an?.videoUrl) URL.revokeObjectURL(ui.an.videoUrl); ui.an = null; go('analyze/' + el.dataset.id); },
+  'routine-del': el => {
+    const r = RT.clearRoutine(S, el.dataset.date ? { date: el.dataset.date } : { weekday: +el.dataset.day });
+    persist(); toast(esc(r.out)); rerender();
+  },
   'bz-open': () => openBruno(),
   'voice-test': () => { NV.unlock(); T.say(`${CO.coachHi(S)} ${CO.coachOf(S).push}`, true); },
   'br-save': async el => {
