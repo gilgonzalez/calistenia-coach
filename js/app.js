@@ -21,6 +21,7 @@ import * as PDB from './photo-db.js';
 import * as NV from './neural-voice.js';
 import * as BR from './brain.js';
 import * as RT from './routines.js';
+import * as AC from './activities.js';
 import * as TQ from './technique.js';
 
 let S = load();
@@ -164,7 +165,7 @@ const nav = active => `
       .map(([r, i, l]) => `<a href="#/${r}" class="${active === r ? 'on' : ''}"><span>${i}</span>${l}</a>`).join('')}
   </nav>`;
 
-const page = (body, active) => `<main class="page">${body}</main>${active ? nav(active) : ''}`;
+const page = (body, active) => `<main class="page">${body}</main>${daySheet()}${active ? nav(active) : ''}`;
 const REST_LINES = ['Respira hondo por la nariz. La siguiente serie es la que cuenta.', 'Un sorbo de agua y sacude los brazos.', 'Visualiza la técnica perfecta antes de empezar.', 'Afloja hombros y cuello. Tensión solo donde toca.', 'Lo estás haciendo bien. Mantén la calidad.', 'Piensa en la bajada lenta: ahí está la fuerza.', 'Concéntrate. Nada de móvil, que te estoy viendo.'];
 
 function seg(key, val, options, group = 'ck') {
@@ -234,14 +235,13 @@ function vOnboarding() {
 
 // ---------- Hoy ----------
 
+// Inicio en tres ideas: qué toca hoy, tu semana y tu camino. Lo pendiente solo aparece si lo hay.
 function vHome() {
   const p = S.profile;
   const msg = C.coachMessage(S);
   const rank = C.rankFor(S.xp);
   const streak = C.weekStreak(S);
-  const td = C.testDue(S);
   const today = new Date();
-  const trainDay = C.isTrainingDay(S);
   const ws = new Date(today); ws.setDate(ws.getDate() - ((ws.getDay() + 6) % 7));
   const doneDays = new Set(S.workouts.map(w => C.dayKey(w.date) + (w.kind === 'training' ? 'T' : 'M')));
   const week = [...Array(7)].map((_, i) => {
@@ -251,110 +251,177 @@ function vHome() {
     const done = doneDays.has(k + 'T'), mob = doneDays.has(k + 'M');
     const past = k < C.dayKey() && k >= C.dayKey(p.createdAt);
     const cls = done ? 'done' : mob ? 'mob' : planned && past ? 'miss' : planned ? 'plan' : '';
-    return `<div class="wd ${cls} ${k === C.dayKey() ? 'today' : ''}"><span>${WEEKDAYS[d.getDay()][0]}</span><i>${done ? '✓' : mob ? '~' : planned && past ? '✗' : planned ? '•' : ''}</i></div>`;
+    const x = dayInfo(k);
+    return `<button class="wd ${cls} ${k === C.dayKey() ? 'today' : ''}" data-a="day-open" data-k="${k}" aria-label="${esc(`${dayName(x)}: ${dayLine(x)}`)}"><span>${WEEKDAYS[d.getDay()][0]}</span><i>${done ? '✓' : x.sports.length ? AC.icon(x.sports[0].sport) : mob ? '~' : planned && past ? '✗' : x.kind === 'routine' ? '🤝' : planned ? '•' : ''}</i></button>`;
   }).join('');
-  const last = C.training(S).slice(-1)[0];
-  const cyc = C.cycleInfo(S);
-  const gi = T.goalInfo(S);
-  const review = T.weeklyReview(S);
-  const tip = T.tipOfDay();
-
-  let cta;
-  if (S.active?.started) cta = `<div class="row run-row"><button class="btn primary big" data-a="resume">▶ Continuar entreno en curso</button><button class="btn danger big" data-a="run-stop-ask">■ Cancelar</button></div>
-    ${ui.confirm === 'run-stop' ? dialog('¿Detener el entreno en curso?', 'Se pierde el progreso de esta sesión. Volverás a la sesión de hoy sin empezar, para comenzarla de nuevo aquí o en MyGym.', 'Seguir entrenando', 'Detener', 'run-stop') : ''}`;
-  else if (msg.trainedToday) cta = `<div class="card ok center"><b>✓ Entreno de hoy completado</b><p class="muted small">Si te sobra energía, la movilidad nunca sobra.</p><button class="btn ghost" data-a="go" data-r="mobility">🧘 Movilidad (10 min)</button></div>`;
-  else if (td.due && S.tests.length) cta = `<button class="btn primary big" data-a="go" data-r="test">📏 Hacer la evaluación (pendiente)</button><button class="btn ghost" data-a="start-checkin">O entrenar normal</button>`;
-  else if (trainDay) cta = `<button class="btn primary big" data-a="start-checkin">💪 Empezar el entreno de hoy</button>`;
-  else cta = `<div class="card center"><b>Hoy es día de descanso</b><p class="muted small">Recuperar es parte del plan.</p><div class="row"><button class="btn ghost" data-a="go" data-r="mobility">🧘 Movilidad</button><button class="btn ghost" data-a="start-checkin">Entrenar igualmente</button></div></div>`;
 
   return page(`
     <header class="top">
-      <div><div class="muted small">${today.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>Hola, ${esc(p.name)}</h1></div>
-      <div class="rank-pill" title="${rank.name}">${rank.icon} ${rank.name}</div>
+      <div><div class="muted small cap">${today.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>Hola, ${esc(p.name)}</h1></div>
+      <a class="rank-pill" href="#/medals" aria-label="Rango ${esc(rank.name)}. Ver logros">${rank.icon} ${rank.name}</a>
     </header>
-    ${S.tests.length ? `<div class="cycle-chip" title="${esc(cyc.desc)}">${cyc.icon} Semana ${cyc.week} de 4 · <b>${cyc.name}</b></div>` : ''}
-    <section class="coach ${msg.level}">
-      <div class="coach-head"><span class="coach-av">📣</span><b>Tu coach</b></div>
-      <p>${esc(msg.text)}</p>
-      ${msg.extra.map(e => `<p class="coach-extra">• ${esc(e)}</p>`).join('')}
-    </section>
-    ${todayRoutineCard()}
-    ${cta}
-    ${PH.photoDue(S).due ? photoHomeCard() : ''}
-    ${review ? `<section class="card review ${review.level}">
-      <div class="row between"><b>📋 Revisión de tu semana</b><span class="muted small">${review.done}/${review.target} sesiones</span></div>
-      <div class="stats mini"><div><b>${review.reps}</b><span>reps</span></div><div><b>${review.minutes}</b><span>min</span></div><div><b>${review.prs}</b><span>récords</span></div><div><b>${review.ups.length}</b><span>niveles</span></div></div>
-      <p>${esc(review.verdict)}</p><p class="small accent">👉 ${esc(review.focus)}</p>
-      <button class="btn ghost small" data-a="review-ok">Entendido</button>
-    </section>` : ''}
-    ${(() => {
-      const si = PG.stageInfo(S);
-      if (si?.active && !si.finished) {
-        const next = si.goals.filter(g => !g.done).sort((a, b) => b.pct - a.pct)[0];
-        const avg = si.goals.reduce((a, g) => a + g.pct, 0) / si.goals.length;
-        const stuck = PG.stalledGoals(S);
-        return `<section class="card goal" data-a="go" data-r="program">
-          <div class="row between"><b>${si.stage.icon} Etapa ${si.index + 1}/${si.total} · ${esc(si.stage.name)}</b><span class="chev">›</span></div>
-          <div class="bar"><i style="width:${Math.round(avg * 100)}%"></i></div>
-          <div class="small">${si.done}/${si.goals.length} metas${next ? ` · la más cerca: <b>${esc(next.target)}</b>${next.cp ? ' (1/2 del checkpoint)' : ''}` : ''}</div>
-          ${stuck.length ? `<div class="small warn-txt">🎯 ${esc(stuck.map(g => `${TRACKS[g.track].name} (${g.days} días)`).join(', '))} sin subir. Mira el consejo de ${CH.coachName(S)}.</div>` : ''}
-        </section>`;
-      }
-      if (!S.program) return `<section class="card goal" data-a="go" data-r="program"><div class="row between"><b>🗺️ Programa por etapas</b><span class="chev">›</span></div><div class="muted small">Un camino paso a paso con metas que desbloquean ejercicios nuevos.</div></section>`;
-      if (!si.active && !si.finished) return `<section class="card goal" data-a="go" data-r="program"><div class="row between"><b>⏸️ Programa en pausa</b><span class="chev">›</span></div><div class="muted small">Lo dejaste en la etapa ${si.index + 1}: ${si.stage.icon} ${esc(si.stage.name)}. Retómalo cuando quieras.</div></section>`;
-      return '';
-    })()}
-    ${S.program?.active && !PG.stageInfo(S).finished ? '' : gi ? (gi.general ? '' : `<section class="card goal" data-a="go" data-r="program">
-      <div class="row between"><b>${gi.goal.icon} Objetivo: ${esc(gi.goal.name)}</b><span class="chev">›</span></div>
-      ${gi.done ? '<p class="small ok-txt">¡Conseguido! Elige un nuevo objetivo en tu perfil.</p>' : `
-      <div class="bar"><i style="width:${Math.round(gi.pct * 100)}%"></i></div>
-      <div class="muted small">Ahora: ${esc(gi.current)} → meta: ${esc(gi.target)}</div>
-      <div class="small">Faltan <b>${gi.remaining}</b> ${gi.remaining === 1 ? 'checkpoint' : 'checkpoints'} · estimado <b>~${gi.etaWeeks} semanas</b> (${gi.eta.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })})${gi.adherence < 0.9 ? ' <span class="warn-txt">si entrenas todos tus días, antes</span>' : ''}</div>`}
-    </section>`) : `<section class="card goal" data-a="go" data-r="profile"><b>🎯 Elige un objetivo</b><div class="muted small">Primera dominada, pino, pistol… Te haré una hoja de ruta.</div></section>`}
-    <section class="card">
-      <div class="row between"><b>Esta semana</b><span class="muted small">🔥 ${streak} ${streak === 1 ? 'semana' : 'semanas'} cumplidas seguidas</span></div>
+    ${todayHero(msg)}
+    <section class="h-sec">
+      <div class="row between"><h3>Tu semana</h3>${streak ? `<span class="muted small">🔥 ${streak} ${streak === 1 ? 'semana cumplida' : 'semanas seguidas'}</span>` : ''}</div>
       <div class="week">${week}</div>
     </section>
-    <section class="card">
-      <div class="row between"><b>${rank.icon} ${rank.name}</b><span class="muted small">${S.xp} XP${rank.next ? ` · ${rank.next.xp - S.xp} para ${rank.next.name}` : ''}</span></div>
-      <div class="bar"><i style="width:${Math.round(rank.pct * 100)}%"></i></div>
+    ${pendingList(msg)}
+    <section class="h-sec">
+      <h3>Tu camino</h3>
+      <div class="h-list">${pathRow()}
+        <a class="h-row" href="#/medals"><span class="h-ic">${rank.icon}</span><span class="grow"><b>${esc(rank.name)}</b><span class="bar thin"><i style="width:${Math.round(rank.pct * 100)}%"></i></span><span class="muted small">${S.xp} XP${rank.next ? ` · faltan ${rank.next.xp - S.xp} para ${esc(rank.next.name)}` : ''}</span></span><span class="chev">›</span></a>
+      </div>
     </section>
-    ${S.tests.length ? `<section class="card row between" data-a="go" data-r="test"><div><b>📏 Próxima evaluación</b><div class="muted small">${td.due ? '¡Pendiente!' : `en ${-td.days} días`}</div></div><span class="chev">›</span></section>` : ''}
-    ${C.training(S).filter(w => w.feedback === 'pending' && Date.now() - Date.parse(w.date) < 7 * 864e5).map(w => `<section class="card">
-      <b>🏋️ ¿Qué tal «${esc(w.templateName || w.title)}» en MyGym?</b>
-      <p class="muted small">MyGym no guarda tus series: dime cómo fue y ${esc(CO.coachName(S))} ajusta tus niveles.</p>
-      <div class="row">${Object.entries(C.FEEDBACK).map(([k, f]) => `<button class="btn ${k === 'all' ? 'primary' : 'ghost'} small" data-a="mg-feedback" data-id="${w.id}" data-v="${k}">${f.label}</button>`).join('')}</div>
-    </section>`).join('')}
-    ${Object.entries(S.mygym?.planned || {}).filter(([, p]) => Date.now() - Date.parse(p.at) < 2 * 864e5).map(([id, p]) => `<section class="card row between" data-a="go" data-r="mygym-go/${id}">
-      <div><b>🏋️ Pendiente en MyGym: ${esc(p.templateName || 'tu sesión')}</b><div class="muted small">Ábrela allí; al acabar, vuelve aquí.</div></div><span class="chev">›</span></section>`).join('')}
-    ${PH.photoDue(S).due ? '' : photoHomeCard()}
-    <section class="card row between" data-a="go" data-r="mygym"><div><b>🏋️ Rutinas de MyGym</b><div class="muted small">${mg.user ? `Entrénalas con ${esc(CO.coachName(S))} · historial sincronizado` : 'Conecta tu cuenta para sincronizar las dos apps'}</div></div><span class="chev">›</span></section>
-    <section class="card tip"><span>${tip.icon}</span><div><b>Consejo del coach</b><p class="small">${esc(tip.text)}</p></div></section>
-    ${last ? `<section class="card row between" data-a="go" data-r="workout/${last.id}"><div><b>Último entreno</b><div class="muted small">${fmtDate(last.date)} · ${C.modeInfo(last.mode).emoji} ${C.modeInfo(last.mode).label} · ${last.duration} min · +${last.xp} XP</div></div><span class="chev">›</span></section>` : ''}
   `, 'home');
 }
 
-// Lo que el entrenador ha puesto para hoy desde el chat
-function todayRoutineCard() {
-  const r = RT.routineFor(S);
-  if (!r || C.training(S).some(w => C.dayKey(w.date) === C.dayKey())) return '';
-  if (r.rest) return `<section class="card"><b>🤝 Hoy descansas</b><p class="muted small">Lo acordaste con ${esc(CO.coachName(S))}.</p></section>`;
-  if (!C.isTrainingDay(S)) return '';
-  return `<section class="card"><b>🤝 Rutina de hoy: ${esc(r.title)}</b>
-    <ul class="plain">${r.items.map(x => `<li>${esc(RT.itemText(x))}</li>`).join('')}</ul>
-    ${r.note ? `<p class="muted small">${esc(r.note)}</p>` : ''}</section>`;
+// Lo que toca hoy: una sola tarjeta, con lo que dice el entrenador y un botón principal
+function todayHero(msg) {
+  const x = dayInfo(C.dayKey());
+  const td = C.testDue(S);
+  const go1 = (label, a) => `<button class="btn primary big" ${a}>${label}</button>`;
+  const alt = (label, a) => `<button class="btn-link" ${a}>${label}</button>`;
+  let title, sub = '', cta;
+  if (S.active?.started) {
+    title = S.active.session.title || S.active.session.templateName || 'Entreno en curso';
+    sub = 'Entreno en curso';
+    cta = `${go1('▶ Continuar', 'data-a="resume"')}${alt('Cancelar el entreno', 'data-a="run-stop-ask"')}
+      ${ui.confirm === 'run-stop' ? dialog('¿Detener el entreno en curso?', 'Se pierde el progreso de esta sesión. Volverás a la sesión de hoy sin empezar, para comenzarla de nuevo aquí o en MyGym.', 'Seguir entrenando', 'Detener', 'run-stop') : ''}`;
+  } else if (msg.trainedToday) {
+    title = 'Entreno completado ✓';
+    sub = planLine(x);
+    cta = alt('🧘 Añadir 10 min de movilidad', 'data-a="go" data-r="mobility"');
+  } else if (td.due && S.tests.length) {
+    title = 'Toca evaluación';
+    sub = 'Cada 4 semanas medimos cuánto has avanzado';
+    cta = `${go1('📏 Hacer la evaluación', 'data-a="go" data-r="test"')}${alt('Prefiero entrenar normal', 'data-a="start-checkin"')}`;
+  } else if (x.kind === 'rest') {
+    title = 'Día de descanso';
+    sub = x.fixed ? `Acordado con ${CO.coachName(S)}` : 'Recuperar también es entrenar';
+    cta = `<div class="row">${`<button class="btn ghost grow" data-a="go" data-r="mobility">🧘 Movilidad</button><button class="btn ghost grow" data-a="start-checkin">Entrenar igualmente</button>`}</div>`;
+  } else {
+    title = x.kind === 'routine' ? x.r.title : C.nextTitle(S);
+    sub = x.kind === 'routine' ? `${x.r.items.length} ${x.r.items.length === 1 ? 'ejercicio' : 'ejercicios'} · acordada con ${CO.coachName(S)}` : 'Se ajusta a cómo llegues hoy';
+    cta = `${go1('💪 Empezar entreno', 'data-a="start-checkin"')}<div class="row center">${alt(x.kind === 'routine' ? 'Ver ejercicios' : 'Cambiar o descansar', `data-a="day-open" data-k="${x.k}"`)}${mg.user ? alt('Rutinas de MyGym', 'data-a="go" data-r="mygym"') : ''}</div>`;
+  }
+  return `<section class="day-hero ${msg.level}">
+    <div class="today-lbl">Hoy</div>
+    <h2>${esc(title)}</h2>
+    ${sub ? `<p class="muted">${esc(sub)}</p>` : ''}
+    <button class="today-coach" data-a="bz-open" aria-label="Hablar con ${esc(CO.coachName(S))}">${mascot(moodFor(msg.level), { size: 44, coach: CO.coachId(S) })}<span>${esc(msg.text)}</span></button>
+    ${cta}
+  </section>`;
 }
 
-// Rutinas y descansos acordados en el chat, con opción de quitarlos
+// Avisos que piden algo de ti. Las filas con cuerpo se despliegan; se ven tres y el resto, al pedirlo.
+function pendingList(msg) {
+  const rows = [];
+  const fold = (icon, title, sub, body) => rows.push(`<details class="h-fold"><summary class="h-row"><span class="h-ic">${icon}</span><span class="grow"><b>${esc(title)}</b><span class="muted small">${esc(sub)}</span></span><span class="chev">›</span></summary><div class="h-body">${body}</div></details>`);
+  for (const w of C.training(S).filter(w => w.feedback === 'pending' && Date.now() - Date.parse(w.date) < 7 * 864e5)) {
+    fold('🏋️', `¿Qué tal «${w.templateName || w.title}»?`, 'Hecho en MyGym · valóralo', `<p class="small">MyGym no guarda tus series: dime cómo fue y ${esc(CO.coachName(S))} ajusta tus niveles.</p>
+      <div class="row">${Object.entries(C.FEEDBACK).map(([k, f]) => `<button class="btn ${k === 'all' ? 'primary' : 'ghost'} small" data-a="mg-feedback" data-id="${w.id}" data-v="${k}">${f.label}</button>`).join('')}</div>`);
+  }
+  for (const [id, q] of Object.entries(S.mygym?.planned || {}).filter(([, q]) => Date.now() - Date.parse(q.at) < 2 * 864e5)) {
+    rows.push(`<a class="h-row" href="#/mygym-go/${id}"><span class="h-ic">🏋️</span><span class="grow"><b>${esc(q.templateName || 'Tu sesión')}</b><span class="muted small">Te espera en MyGym</span></span><span class="chev">›</span></a>`);
+  }
+  const review = T.weeklyReview(S);
+  if (review) fold('📋', 'Tu semana pasada', `${review.done} de ${review.target} sesiones`, `<div class="stats mini"><div><b>${review.reps}</b><span>reps</span></div><div><b>${review.minutes}</b><span>min</span></div><div><b>${review.prs}</b><span>récords</span></div><div><b>${review.ups.length}</b><span>niveles</span></div></div>
+    <p class="small">${esc(review.verdict)}</p><p class="small accent">👉 ${esc(review.focus)}</p><button class="btn ghost small" data-a="review-ok">Entendido</button>`);
+  const ph = PH.photoDue(S);
+  if (ph.due) fold('📸', ph.first ? 'Tus fotos de inicio' : 'Toca seguimiento visual', ph.first ? 'Unos 3 minutos, con siluetas guía' : `Hace ${ph.since} días de las últimas`, `<div class="row"><button class="btn primary small" data-a="ph-start">Hacer las fotos</button><button class="btn ghost small" data-a="ph-snooze">Recuérdamelo en 3 días</button></div>`);
+  for (const t of msg.tips) fold('💬', `Consejo de ${CO.coachName(S)}`, t, `<p class="small">${esc(t)}</p>`);
+  if (!rows.length) return '';
+  return `<section class="h-sec"><h3>Pendiente</h3><div class="h-list">${rows.slice(0, 3).join('')}
+    ${rows.length > 3 ? `<details class="h-more"><summary class="btn-link">Ver ${rows.length - 3} más</summary>${rows.slice(3).join('')}</details>` : ''}</div></section>`;
+}
+
+// Programa por etapas si está activo; si no, el objetivo
+function pathRow() {
+  const row = (r, icon, title, sub, pct) => `<a class="h-row" href="#/${r}"><span class="h-ic">${icon}</span><span class="grow"><b>${esc(title)}</b>${pct == null ? '' : `<span class="bar thin"><i style="width:${Math.round(pct * 100)}%"></i></span>`}<span class="muted small">${esc(sub)}</span></span><span class="chev">›</span></a>`;
+  const si = PG.stageInfo(S);
+  if (si?.active && !si.finished) {
+    const next = si.goals.filter(g => !g.done).sort((x, y) => y.pct - x.pct)[0];
+    return row('program', si.stage.icon, `Etapa ${si.index + 1} de ${si.total} · ${si.stage.name}`, `${si.done}/${si.goals.length} metas${next ? ` · la más cerca: ${next.target}` : ''}`, si.goals.reduce((n, g) => n + g.pct, 0) / si.goals.length);
+  }
+  const gi = T.goalInfo(S);
+  if (!gi) return row('profile/plan', '🎯', 'Elige un objetivo', 'Primera dominada, pino, pistol…');
+  if (!gi.general) return gi.done ? row('profile/plan', gi.goal.icon, `${gi.goal.name}: ¡conseguido!`, 'Elige un nuevo objetivo', 1)
+    : row('program', gi.goal.icon, gi.goal.name, `${gi.remaining === 1 ? 'Falta 1 checkpoint' : `Faltan ${gi.remaining} checkpoints`} · unas ${gi.etaWeeks} semanas`, gi.pct);
+  if (si?.finished) return row('program', '🏆', 'Programa completado', 'Todas las etapas superadas', 1);
+  return S.program ? row('program', '⏸️', 'Programa en pausa', `Lo dejaste en la etapa ${si.index + 1}: ${si.stage.name}`) : row('program', '🗺️', 'Programa por etapas', 'Metas paso a paso que desbloquean ejercicios');
+}
+
+// ---------- Agenda: qué toca cada día ----------
+
+function dayInfo(k) {
+  const d = new Date(`${k}T12:00`);
+  const fixed = S.routines?.dates?.[k] || null;
+  const r = RT.routineFor(S, d);
+  const done = S.workouts.filter(w => C.dayKey(w.date) === k);
+  const sports = AC.on(S, k);
+  const trains = C.isTrainingDay(S, d);
+  const past = k < C.dayKey();
+  const kind = done.some(w => w.kind === 'training') ? 'done' : past ? 'past' : !trains ? 'rest' : r?.items ? 'routine' : 'auto';
+  return { d, k, r, fixed, done, sports, past, kind, today: k === C.dayKey(), weekly: !fixed && !!S.routines?.week?.[d.getDay()] };
+}
+const dayName = x => (x.today ? 'Hoy' : C.daysBetween(C.dayKey(), x.k) === 1 ? 'Mañana' : x.d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }));
+const DAY_ICON = { done: '✅', past: '·', rest: '😴', routine: '🤝', auto: '⚙️' };
+const sportsLine = l => l.map(a => `${AC.icon(a.sport)} ${a.sport} ${a.minutes} min`).join(', ');
+const dayLine = x => (x.kind === 'past' && x.sports.length ? sportsLine(x.sports) : `${planLine(x)}${x.sports.length ? ` · ${sportsLine(x.sports)}` : ''}`);
+const planLine = x => (x.kind === 'done' ? x.done.filter(w => w.kind === 'training').map(w => w.title || w.templateName || 'Entreno').join(', ')
+  : x.kind === 'routine' ? x.r.title : x.kind === 'auto' ? 'Sesión automática' : x.kind === 'rest' ? 'Descanso' : 'Sin entreno');
+
+// Próximos 7 días (y lo acordado para más adelante). Cada día se abre para ver y cambiar lo que toca.
 function routinesSection() {
-  const { week = {}, dates = {} } = S.routines || {};
-  const rows = [
-    ...[1, 2, 3, 4, 5, 6, 0].filter(d => week[d]).map(d => ({ r: week[d], when: `Todos los ${WEEKDAYS_LONG[d]}`, attr: `data-day="${d}"` })),
-    ...Object.keys(dates).filter(k => k >= C.dayKey()).sort().map(k => ({ r: dates[k], when: k === C.dayKey() ? 'Hoy' : fmtDate(`${k}T12:00`), attr: `data-date="${k}"` })),
-  ];
-  return `<h3 class="sec-title">Rutinas acordadas con ${esc(CO.coachName(S))}</h3>
-    ${rows.length ? `<section class="card">${rows.map(({ r, when, attr }) => `<div class="mem-item"><span>${r.rest ? '😴' : '🤝'}</span><div class="grow"><b>${esc(when)}</b> · ${esc(r.rest ? 'Descanso' : r.title)}${r.rest ? '' : `<div class="muted small">${r.items.map(x => esc(RT.itemText(x))).join(' · ')}</div>`}</div><button class="mem-x" data-a="routine-del" ${attr} aria-label="Quitar y volver al plan automático">✕</button></div>`).join('')}</section>`
-      : `<p class="muted small">${BR.enabled(S) ? 'Aún ninguna: tus sesiones las prepara el motor. Pídele en el chat que te monte una rutina, cambie un ejercicio o mueva un día.' : `Conecta a ${esc(CO.coachName(S))} con Claude en tu perfil para pedirle rutinas y cambios desde el chat.`}</p>`}`;
+  const days = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return C.dayKey(d); });
+  const later = Object.keys(S.routines?.dates || {}).filter(k => k > days[6]).sort();
+  const name = esc(CO.coachName(S));
+  return `<h3 class="sec-title">Tu agenda</h3>
+    <section class="card agenda">${[...days, ...later].map(k => { const x = dayInfo(k); return `<button class="ag-row ${x.kind} ${x.today ? 'today' : ''}" data-a="day-open" data-k="${k}">
+      <span class="ag-ic">${DAY_ICON[x.kind]}</span><span class="grow"><b>${esc(dayName(x))}</b><span class="muted small">${esc(dayLine(x))}${x.kind === 'routine' ? ` · ${x.r.items.length} ejercicios` : ''}</span></span><span class="chev">›</span></button>`; }).join('')}</section>
+    ${BR.enabled(S) ? `<button class="btn ghost big" data-a="bz-ask" data-v="Organízame los próximos 7 días según cómo voy.">✨ Que ${name} organice mi semana</button>`
+      : `<p class="muted small">Conecta a ${name} con Claude en tu perfil para pedirle rutinas y cambios desde el chat.</p>`}`;
+}
+
+const routineList = items => `<ul class="rt-list">${items.map(x => { const f = EXINFO[x.id]; return `<li><span class="rt-fig">${f ? figureSVG(f.pose, { size: 46 }) : '💪'}</span><span class="grow">${esc(x.name)}</span><b>${esc(x.dose)}</b></li>`; }).join('')}</ul>`;
+
+const activityItem = a => `<div class="list-item"><span>${AC.icon(a.sport)}</span><div class="grow"><b>${esc(a.sport)}</b><div class="muted small">${fmtDate(a.date)} · ${a.minutes} min${a.level ? ` · nivel ${a.level} (${AC.LEVELS[a.level]})` : ''}${a.note ? ` · ${esc(a.note)}` : ''}</div></div><button class="mem-x" data-a="act-del" data-id="${a.id}" aria-label="Borrar ${esc(a.sport)}">✕</button></div>`;
+
+function daySheet() {
+  if (!ui.day) return '';
+  const x = dayInfo(ui.day);
+  const open = !x.past && x.kind !== 'done' && !(x.today && S.active?.started);
+  const wd = WEEKDAYS_LONG[x.d.getDay()];
+  const body = x.kind === 'routine' ? `${routineList(x.r.items.map(RT.cardItem))}${x.r.note ? `<p class="muted small">${esc(x.r.note)}</p>` : ''}<p class="muted small">${x.weekly ? `Se repite todos los ${wd}.` : 'Solo para esta fecha.'}</p>`
+    : x.kind === 'auto' ? '<p class="muted">La sesión se prepara ese día según tu nivel, tu descanso y cómo llegues.</p>'
+    : x.kind === 'rest' ? `<p class="muted">${x.fixed ? 'Descanso puesto para esta fecha.' : 'No es uno de tus días de entreno.'} Recuperar también es entrenar.</p>`
+    : x.kind === 'past' && !x.sports.length ? '<p class="muted">Ese día no registraste ningún entreno.</p>' : '';
+  return `<div class="sheet-ov" role="dialog" aria-modal="true" aria-labelledby="day-t"><div class="sheet-bg" data-a="day-close"></div><div class="sheet day-sheet">
+    <div class="bz-grab"></div>
+    <div class="row between"><h2 id="day-t">${esc(dayName(x))}</h2><button class="icon-btn" data-a="day-close" aria-label="Cerrar">✕</button></div>
+    ${x.kind === 'past' && x.sports.length ? '' : `<p class="accent"><b>${DAY_ICON[x.kind]} ${esc(planLine(x))}</b></p>`}
+    ${body}
+    ${x.done.filter(w => w.kind === 'training').map(w => `<a class="list-item" href="#/workout/${w.id}"><div class="grow"><b>${esc(w.title || w.templateName || 'Entreno')}</b><div class="muted small">${w.duration} min · +${w.xp} XP</div></div><span class="chev">›</span></a>`).join('')}
+    ${x.sports.map(activityItem).join('')}
+    ${open ? `${x.today && x.kind !== 'rest' ? `<button class="btn primary big" data-a="plan-go">💪 Empezar</button>` : ''}
+      ${BR.enabled(S) ? `<button class="btn ${x.today && x.kind !== 'rest' ? 'ghost' : 'primary'} big" data-a="bz-draft" data-v="${x.today ? 'Para hoy, ' : `Para el ${wd} ${x.d.getDate()}, `}">💬 Pedirle un cambio a ${esc(CO.coachName(S))}</button>` : ''}
+      <div class="row center">
+      ${x.kind !== 'rest' ? `<button class="btn ghost small" data-a="day-rest" data-k="${x.k}">😴 Descansar este día</button>` : ''}
+      ${x.fixed ? `<button class="btn ghost small" data-a="routine-del" data-date="${x.k}">↩︎ Volver al plan normal</button>` : x.weekly && x.kind === 'routine' ? `<button class="btn ghost small" data-a="routine-del" data-day="${x.d.getDay()}">Quitar de todos los ${wd}</button>` : ''}
+      </div>` : ''}
+  </div></div>`;
+}
+
+// Cambio de plan hecho a mano, con opción de deshacer en el aviso
+function changePlan(fn) {
+  const before = RT.planSnapshot(S);
+  const r = fn();
+  persist();
+  if (r.error) { toast(esc(r.out)); return; }
+  ui.day = null;
+  rerender();
+  ui.undo = { before, after: RT.planSnapshot(S), t: null };
+  toast(`<div class="grow">${esc(r.did)}</div><button class="btn ghost small" data-a="plan-undo">Deshacer</button>`);
 }
 
 // ---------- Check-in ----------
@@ -397,6 +464,7 @@ function blockCard(b, i) {
       ${b.prev ? `<div class="small prev">↩︎ Última vez: ${prevTxt(b)}${b.pr ? ` · récord ${b.pr}${unit(b)}` : ''}</div>` : ''}
       ${howTo(b, b.exId)}
     </div>
+    ${BR.enabled(S) ? `<button class="icon-btn swap" data-a="bz-ask" data-v="${esc(`Cámbiame «${b.name}» por otro ejercicio parecido en la sesión de hoy.`)}" aria-label="Cambiar ${esc(b.name)}">⇄</button>` : ''}
   </div>`;
 }
 
@@ -718,8 +786,9 @@ function vProgram() {
   }
   return page(`
     <header class="top"><h1>Programa</h1></header>
-    ${top}
     ${routinesSection()}
+    <h3 class="sec-title">Tu camino</h3>
+    ${top}
     <h3 class="sec-title">Tus escaleras</h3>
     <p class="muted small">Toca cualquier peldaño para ver su ficha. 🏁 marca la meta de tu etapa.</p>
     ${TRACK_ORDER.map(t => {
@@ -805,8 +874,12 @@ function vHistory() {
       <div><b>${st.perfect}</b><span>perfectas</span></div>
     </div>
     <section class="card"><b>Entrenos por semana</b>${barChart(weeks, { goal: S.profile.trainingDays.length })}</section>
+    ${AC.all(S).length ? (() => { const t = AC.trend(S); return `<section class="card"><b>🏅 Otros deportes · últimos 7 días</b>
+      <div class="stats mini"><div><b>${t.sessions}</b><span>sesiones</span></div><div><b>${t.minutes}</b><span>min</span></div><div><b>${t.load}</b><span>carga</span></div><div><b>${t.usual}</b><span>carga habitual</span></div></div>
+      <p class="muted small">Carga = minutos × nivel. Habitual: media semanal de las 4 semanas anteriores. ${esc(CO.coachName(S))} lo tiene en cuenta, pero no suma XP ni cuenta como sesión de calistenia.</p></section>`; })()
+      : BR.enabled(S) ? `<p class="muted small">¿Haces otros deportes? Cuéntaselo a ${esc(CO.coachName(S))} en el chat («he hecho spinning 45 minutos, nivel 3») y lo tendrá en cuenta.</p>` : ''}
     <h3>Sesiones</h3>
-    ${S.workouts.length ? [...S.workouts].reverse().map(w => w.kind === 'mobility'
+    ${S.workouts.length || AC.all(S).length ? [...S.workouts, ...AC.all(S)].sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).map(w => w.sport ? activityItem(w) : w.kind === 'mobility'
       ? `<div class="list-item"><span>🧘</span><div class="grow"><b>Movilidad</b><div class="muted small">${fmtDate(w.date)}</div></div><span class="muted small">+${w.xp}</span></div>`
       : `<a class="list-item" href="#/workout/${w.id}"><span>${C.modeInfo(w.mode).emoji}</span><div class="grow"><b>${esc(w.title || C.modeInfo(w.mode).label)}</b>${w.perfect ? ' ✨' : ''}<div class="muted small">${fmtDate(w.date)} · ${w.duration} min${w.imported ? ' · hecho en MyGym' : ` · ${w.reps} reps`}${mg.user && w.mg?.logId ? ' · ☁️' : ''}</div></div><span class="muted small">+${w.xp}</span></a>`).join('')
       : '<p class="muted">Aún no hay entrenos. El primero es el más importante.</p>'}
@@ -876,19 +949,24 @@ function neuralCard() {
     <button class="btn ghost small" data-a="nv-remove">${ui.confirm === 'nv' ? '¿Seguro? Toca otra vez' : 'Borrar voces descargadas'}</button></div>`;
 }
 
-function vProfile() {
+const PROFILE_TABS = [['progress', 'Progreso'], ['plan', 'Entreno'], ['coach', 'Coach'], ['account', 'Cuenta']];
+
+function vProfile(tab) {
+  if (PROFILE_TABS.some(([k]) => k === tab)) ui.profTab = tab;
+  const cur = ui.profTab || 'progress';
+  return page(`
+    <header class="top"><h1>${esc(S.profile.name)}</h1><a class="rank-pill" href="#/medals">${C.rankFor(S.xp).icon} ${C.rankFor(S.xp).name}</a></header>
+    <div class="tabs" role="tablist" aria-label="Apartados del perfil">${PROFILE_TABS.map(([k, l]) => `<button role="tab" id="tab-${k}" aria-selected="${k === cur}" aria-controls="prof-panel" tabindex="${k === cur ? 0 : -1}" data-a="prof-tab" data-v="${k}">${l}</button>`).join('')}</div>
+    <div role="tabpanel" id="prof-panel" aria-labelledby="tab-${cur}">${{ progress: profProgress, plan: profPlan, coach: profCoach, account: profAccount }[cur]()}</div>
+  `, 'profile');
+}
+
+function profProgress() {
   const p = S.profile;
   const lastW = S.body[S.body.length - 1];
   const bmi = lastW && p.height ? (lastW.weight / ((p.height / 100) ** 2)).toFixed(1) : null;
   const td = C.testDue(S);
-  return page(`
-    <header class="top"><h1>${esc(p.name)}</h1></header>
-    ${S.program?.active ? `<section class="card"><div class="row between"><b>🗺️ Programa por etapas</b><span class="muted small">Etapa ${Math.min(S.program.stage + 1, PG.STAGES.length)}/${PG.STAGES.length}</span></div>
-      <p class="muted small">Si lo dejas, conservas tus niveles y etapas completadas; tus sesiones vuelven a la rotación normal.</p>
-      <button class="btn ghost small" data-a="program-stop">${ui.confirm === 'prog' ? '¿Seguro? Toca otra vez' : 'Salir del programa'}</button></section>` : ''}
-    <section class="card row between" data-a="go" data-r="mygym"><div><b>🏋️ Cuenta MyGym</b><div class="muted small">${mg.user ? `Conectado como ${esc(mg.user.email)}` : 'Sin conectar'}</div></div><span class="chev">›</span></section>
-    ${mg.user ? `<section class="card"><label class="toggle"><input type="checkbox" data-mg-first ${S.settings.mygymFirst ? 'checked' : ''}><span>Realizar mis sesiones siempre en MyGym</span></label>
-      <p class="muted small">${esc(CO.coachName(S))} monta la sesión del día en MyGym y te abre la app. Si lo desactivas, las haces aquí (y siempre puedes elegir la otra opción antes de empezar).</p></section>` : ''}
+  return `
     <section class="card">
       <div class="row between"><b>📏 Evaluaciones</b><button class="btn primary small" data-a="go" data-r="test">${td.due ? 'Hacer ahora' : 'Repetir'}</button></div>
       <p class="muted small">${td.due ? 'Toca evaluación.' : `Próxima en ${-td.days} días. Cada 4 semanas.`}</p>
@@ -903,22 +981,55 @@ function vProfile() {
       ${lineChart(S.body.slice(-20).map(b => ({ y: b.weight, label: new Date(b.date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }) })), { suffix: '' })}
     </section>
     <section class="card row between" data-a="go" data-r="photos"><div><b>📸 Seguimiento visual</b><div class="muted small">${(S.photos || []).length ? `${S.photos.length} ${S.photos.length === 1 ? 'seguimiento' : 'seguimientos'} · último el ${fmtDay(S.photos[S.photos.length - 1].date)}` : 'Fotos guiadas con silueta para ver tu cambio'}</div></div><span class="chev">›</span></section>
+  `;
+}
+
+function profPlan() {
+  const p = S.profile;
+  return `
+    <section class="card">
+      <b>🎯 Objetivo principal</b>
+      ${goalPicker(p.goal || 'general', 'prof')}
+    </section>
     <section class="card">
       <b>📅 Días de entreno</b>
       <div class="days">${[1, 2, 3, 4, 5, 6, 0].map(i => `<button class="${p.trainingDays.includes(i) ? 'on' : ''}" data-a="day" data-v="${i}">${WEEKDAYS[i]}</button>`).join('')}</div>
+    </section>
+    <section class="card">
       <b>🧰 Material</b>
       <label class="toggle"><input type="checkbox" data-eq="bar" ${p.equip.bar ? 'checked' : ''}><span>Barra de dominadas</span></label>
       <label class="toggle"><input type="checkbox" data-eq="dips" ${p.equip.dips ? 'checked' : ''}><span>Paralelas / sillas robustas</span></label>
-      <b>🎯 Objetivo principal</b>
-      ${goalPicker(p.goal || 'general', 'prof')}
+    </section>
+    ${S.program?.active ? `<section class="card"><div class="row between"><b>🗺️ Programa por etapas</b><span class="muted small">Etapa ${Math.min(S.program.stage + 1, PG.STAGES.length)}/${PG.STAGES.length}</span></div>
+      <p class="muted small">Si lo dejas, conservas tus niveles y etapas completadas; tus sesiones vuelven a la rotación normal.</p>
+      <button class="btn ghost small" data-a="program-stop">${ui.confirm === 'prog' ? '¿Seguro? Toca otra vez' : 'Salir del programa'}</button></section>` : ''}
+  `;
+}
+
+function profCoach() {
+  const p = S.profile;
+  return `
+    <section class="card">
       <b>🐾 Tu entrenador</b>
       ${coachPicker(CO.coachId(S), 'prof')}
       <b>🗣️ Tono del coach</b>
       ${seg('tone', p.tone, [['duro', '🔥 Sin piedad'], ['suave', '🤝 Firme pero amable']], 'prof')}
-      <label class="toggle"><input type="checkbox" data-a-change="voice" ${voiceOn() ? 'checked' : ''}><span>🔊 Voz del coach durante el entreno<br><span class="small muted">Anuncia ejercicios, series y cuentas atrás para que no tengas que mirar el móvil.</span></span></label>
     </section>
     <section class="card">
-      <b>📣 ${CH.coachName(S)} · voz, memoria e IA</b>
+      <b>🧠 Cerebro</b>
+      ${brainSetup()}
+      ${BR.getKey() ? '' : (() => {
+        const info = CH.llmInfo();
+        const model = CH.MODELS.find(m => m.id === S.settings.llm);
+        if (info.state === 'unsupported') return `<p class="small muted">Este navegador no soporta IA local (WebGPU). ${CH.coachName(S)} responde con su motor de entrenador.</p>`;
+        if (!model) return `<p class="small muted">Sin IA instalada: ${CH.coachName(S)} responde al instante con tus datos. Instálala desde el chat para conversar libremente.</p><button class="btn ghost small" data-a="bz-open">📣 Llamar a ${CH.coachName(S)}</button>`;
+        return `<p class="small">Modelo: <b>${model.label}</b> (${model.size}) · ${info.state === 'ready' ? '🟢 activo' : info.state === 'loading' ? '🟡 cargando' : S.settings.llmReady ? 'descargado' : 'pendiente de descarga'}</p>
+          <button class="btn ghost small" data-a="llm-delete">Borrar IA del móvil</button>`;
+      })()}
+    </section>
+    <section class="card">
+      <b>🔊 Voz</b>
+      <label class="toggle"><input type="checkbox" data-a-change="voice" ${voiceOn() ? 'checked' : ''}><span>🔊 Voz del coach durante el entreno<br><span class="small muted">Anuncia ejercicios, series y cuentas atrás para que no tengas que mirar el móvil.</span></span></label>
       ${neuralCard()}
       ${(() => {
         const vs = T.spanishVoices();
@@ -931,18 +1042,19 @@ function vProfile() {
           <div class="row"><button class="btn ghost small" data-a="voice-test">🔊 Probar la voz</button></div>
           ${T.isNaturalVoice(cur) || T.neuralActive() || NV.supported() ? '' : `<p class="small muted">Tu dispositivo no tiene voces naturales en español, por eso suena algo robótica. Para mejorarla: en iPhone, Ajustes › Accesibilidad › Contenido leído › Voces › Español › descarga «Jorge (mejorada)». En Android, Ajustes › Texto a voz › Servicios de voz de Google › instala la voz de alta calidad en español. En ordenador, Microsoft Edge trae voces naturales («Alvaro Online (Natural)»).</p>`}`;
       })()}
-      <b>🧠 Cerebro</b>
-      ${brainSetup()}
-      ${BR.getKey() ? '' : (() => {
-        const info = CH.llmInfo();
-        const model = CH.MODELS.find(m => m.id === S.settings.llm);
-        if (info.state === 'unsupported') return `<p class="small muted">Este navegador no soporta IA local (WebGPU). ${CH.coachName(S)} responde con su motor de entrenador.</p>`;
-        if (!model) return `<p class="small muted">Sin IA instalada: ${CH.coachName(S)} responde al instante con tus datos. Instálala desde el chat para conversar libremente.</p><button class="btn ghost small" data-a="bz-open">📣 Llamar a ${CH.coachName(S)}</button>`;
-        return `<p class="small">Modelo: <b>${model.label}</b> (${model.size}) · ${info.state === 'ready' ? '🟢 activo' : info.state === 'loading' ? '🟡 cargando' : S.settings.llmReady ? 'descargado' : 'pendiente de descarga'}</p>
-          <button class="btn ghost small" data-a="llm-delete">Borrar IA del móvil</button>`;
-      })()}
+    </section>
+    <section class="card">
+      <b>🗂️ Conversación y memoria</b>
       <div class="row"><button class="btn ghost small" data-a="chat-clear">Borrar conversación</button><button class="btn ghost small" data-a="bz-reset-mem">${ui.confirm === 'mem' ? '¿Seguro? Toca otra vez' : 'Borrar su memoria'}</button></div>
     </section>
+  `;
+}
+
+function profAccount() {
+  return `
+    <section class="card row between" data-a="go" data-r="mygym"><div><b>🏋️ Cuenta MyGym</b><div class="muted small">${mg.user ? `Conectado como ${esc(mg.user.email)}` : 'Sin conectar'}</div></div><span class="chev">›</span></section>
+    ${mg.user ? `<section class="card"><label class="toggle"><input type="checkbox" data-mg-first ${S.settings.mygymFirst ? 'checked' : ''}><span>Realizar mis sesiones siempre en MyGym</span></label>
+      <p class="muted small">${esc(CO.coachName(S))} monta la sesión del día en MyGym y te abre la app. Si lo desactivas, las haces aquí (y siempre puedes elegir la otra opción antes de empezar).</p></section>` : ''}
     <section class="card">
       <b>🔔 Recordatorios</b>
       <label class="toggle"><input type="checkbox" data-a-change="reminders" ${S.settings.reminders ? 'checked' : ''}><span>Avisarme si no entreno</span></label>
@@ -957,7 +1069,7 @@ function vProfile() {
       ${ui.confirm === 'progress-reset' ? dialog('¿Reiniciar tu progreso?', 'Se borran tus entrenos, niveles, evaluaciones, XP, logros y fotos de seguimiento. Se conservan tu perfil, tus ajustes y la conexión con MyGym. No se puede deshacer (salvo que tengas una copia exportada).', 'Cancelar', 'Reiniciar', 'progress-reset') : ''}
       <button class="btn danger small" data-a="reset">${ui.confirm === 'reset' ? '¿Seguro? Toca otra vez para borrar todo' : 'Borrar todos los datos'}</button>
     </section>
-  `, 'profile');
+  `;
 }
 
 // ---------- Evaluación ----------
@@ -1105,6 +1217,8 @@ function vTech() {
   const mine = TRACK_ORDER.map(t => C.exerciseFor(S, t, S.levels[t])).filter(e => P.ANALYSIS[e.id]);
   const all = analyzable();
   const hist = [...(S.analyses || [])].reverse();
+  const kinds = [...new Map(hist.map(h => [h.exId, h.name]))];
+  const sel = kinds.some(([id]) => id === ui.techEx) ? ui.techEx : null;
   return page(`
     <header class="top"><h1>Técnica</h1></header>
     <p class="muted">Grábate haciendo una serie y te corrijo: cuento repeticiones, mido ángulos y alineaciones y te digo qué falla y cómo arreglarlo. <b>El vídeo se analiza en tu móvil y nunca se sube a ningún sitio.</b></p>
@@ -1113,7 +1227,9 @@ function vTech() {
     <label class="field">Otro ejercicio
       <select id="tech-other"><option value="">Elige…</option>${TRACK_ORDER.map(t => `<optgroup label="${TRACKS[t].name}">${all.filter(e => e.track === t).map(e => `<option value="${e.id}">${esc(e.name)}</option>`).join('')}</optgroup>`).join('')}</select>
     </label>
-    ${hist.length ? `<h3>Historial de análisis</h3>${hist.map(analysisItem).join('')}` : ''}
+    ${hist.length ? `<h3>Historial de análisis</h3>
+      ${kinds.length > 1 ? `<div class="chips tech-f"><button class="${sel ? '' : 'on'}" data-a="tech-f" data-v="">Todos</button>${kinds.map(([id, n]) => `<button class="${sel === id ? 'on' : ''}" data-a="tech-f" data-v="${id}">${esc(n)}</button>`).join('')}</div>` : ''}
+      ${hist.filter(h => !sel || h.exId === sel).map(analysisItem).join('')}` : ''}
   `, 'tech');
 }
 
@@ -1145,7 +1261,7 @@ function vAnalyze(exId) {
       <button class="btn primary big" data-a="an-run" id="an-run" ${an.status === 'loading' || an.status === 'processing' ? 'disabled' : ''}>🔍 Analizar técnica</button>
       <p class="muted small center">La primera vez descarga el modelo de detección de postura (~10 MB).</p>` : ''}
     ${r ? `
-      ${reportBody(r, true)}
+      ${reportBody(r, true, past.find(a => a.id === an.id))}
       ${r.failed ? '' : askCoachBtn()}
       <button class="btn ghost big" data-a="an-reset">Analizar otro vídeo</button>
       ${AN_DISCLAIMER}` : ''}
@@ -1154,19 +1270,33 @@ function vAnalyze(exId) {
 }
 
 const AN_DISCLAIMER = '<p class="muted small">El análisis mide ángulos en 2D desde un solo punto de vista: es una guía muy útil, no un juez infalible. Ante dolor, consulta a un profesional.</p>';
-const askCoachBtn = () => `<button class="btn primary" data-a="bz-open">💬 Comentarlo con ${esc(CO.coachName(S))}</button>`;
+const askCoachBtn = () => `<button class="btn primary" data-a="bz-ask" data-v="Explícame este informe de técnica y dime qué corrijo primero.">💬 Comentarlo con ${esc(CO.coachName(S))}</button>`;
 
-const analysisItem = h => `<a class="list-item" href="#/report/${h.id}"><span class="score-sm ${h.score >= 80 ? 'ok' : h.score >= 55 ? 'mid' : 'low'}">${h.score}</span><div class="grow"><b>${esc(h.name)}</b><div class="muted small">${fmtDate(h.date)}${h.reps ? ` · ${h.reps} reps` : h.hold ? ` · ${h.hold.duration}s` : ''}${h.issues[0] ? ` · ${esc(h.issues[0].title)}` : ' · sin errores'}</div></div><span class="chev">›</span></a>`;
+const deltaTag = d => (d ? `<span class="delta ${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d)}</span>` : '<span class="delta">=</span>');
+
+// Qué ha cambiado respecto al análisis anterior del mismo ejercicio
+function progressCard(a) {
+  const c = a && TQ.compare(S, a);
+  if (!c) return '';
+  const row = (icon, label, list) => (list.length ? `<p class="small">${icon} <b>${label}:</b> ${esc(list.join(', '))}</p>` : '');
+  return `<section class="card"><div class="row between"><b>${c.best ? '🏆 Tu mejor nota' : '📈 Desde la última vez'}</b>${deltaTag(c.delta)}</div>
+    <a class="muted small" href="#/report/${c.prev.id}">Antes: ${c.prev.score}/100 · ${fmtDate(c.prev.date)} ›</a>
+    ${row('✅', 'Corregido', c.fixed)}${row('🔁', 'Sigue pendiente', c.still)}${row('🆕', 'Nuevo', c.fresh)}
+    ${c.trend.length > 2 ? lineChart(c.trend.map(x => ({ y: x.score, label: new Date(x.date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }) }))) : ''}</section>`;
+}
+
+const analysisItem = h => `<a class="list-item" href="#/report/${h.id}"><span class="score-sm ${h.score >= 80 ? 'ok' : h.score >= 55 ? 'mid' : 'low'}">${h.score}</span><div class="grow"><b>${esc(h.name)}</b><div class="muted small">${fmtDate(h.date)}${h.reps ? ` · ${h.reps} reps` : h.hold ? ` · ${h.hold.duration}s` : ''}${h.issues[0] ? ` · ${esc(h.issues[0].title)}` : ' · sin errores'}</div></div>${(() => { const c = TQ.compare(S, h); return c ? deltaTag(c.delta) : ''; })()}<span class="chev">›</span></a>`;
 
 // Cuerpo del informe: el mismo al analizar y al abrirlo desde el historial.
 // seek: hay vídeo cargado, así que las repeticiones saltan a su momento.
-function reportBody(r, seek) {
+function reportBody(r, seek, a) {
   const chip = (x, label, cls = '') => (seek ? `<button class="${cls}" data-a="an-seek" data-t="${x.bottomT}">${label}</button>` : `<span class="${cls}">${label}</span>`);
   return `<section class="an-score">
-      <div class="score ${r.score >= 80 ? 'ok' : r.score >= 55 ? 'mid' : 'low'}">${r.score}<small>/100</small></div>
+      <div class="score-ring ${r.score >= 80 ? 'ok' : r.score >= 55 ? 'mid' : 'low'}" style="--sp:${r.score}" role="img" aria-label="Nota ${r.score} de 100"><div><b>${r.score}</b><small>/100</small></div></div>
       <div>${r.repCount ? `<b>${r.repCount} repeticiones detectadas</b>` : r.hold ? `<b>${r.hold.duration} s de mantenimiento</b><div class="small muted">${r.hold.goodSecs} s con buena forma (${r.hold.goodPct}%)</div>` : ''}
         ${r.failed || !r.view ? '' : `<div class="small muted">Vista: ${TQ.VIEW_NAMES[r.view] || 'diagonal'}</div>`}</div>
     </section>
+    ${progressCard(a)}
     ${r.notes.map(n => `<p class="small warn-txt">ℹ️ ${esc(n)}</p>`).join('')}
     ${r.reps.length ? `<div class="rep-chips">${r.reps.map(x => chip(x, `Rep ${x.i}${x.flags.length ? ' ⚠️' : ' ✓'}`, x.flags.length ? 'bad' : 'ok')).join('')}</div>` : ''}
     ${r.issues.map(i => `<section class="card issue ${i.level}">
@@ -1185,7 +1315,7 @@ function vReport(id) {
   const r = TQ.expand(a);
   return page(`
     <header class="top"><button class="back" data-a="go" data-r="tech">‹</button><div class="grow" style="margin-left:12px"><h2>${esc(a.name)}</h2><div class="muted small">${new Date(a.date).toLocaleString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</div></div></header>
-    ${reportBody(r, false)}
+    ${reportBody(r, false, a)}
     ${r.legacy ? `<p class="small muted">Este análisis es anterior a los informes completos: ${r.issues.length ? 'solo se guardó este resumen' : 'solo se guardó la nota, sin errores detectados'}. Los nuevos se guardan enteros.</p>` : ''}
     ${askCoachBtn()}
     ${P.ANALYSIS[a.exId] ? `<button class="btn ghost" data-a="an-again" data-id="${a.exId}">📹 Analizar un vídeo nuevo</button>` : ''}
@@ -1342,7 +1472,7 @@ function refreshUnder() {
   persist();
   ui.curKey = null;
   const name = (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
-  if (['home', 'program', 'progress', 'preview', 'run'].includes(name)) rerender();
+  if (['home', 'program', 'progress', 'preview', 'run', 'history'].includes(name)) rerender();
 }
 
 function ctxChips(ctx) {
@@ -1355,7 +1485,7 @@ function ctxChips(ctx) {
   if (ctx.kind === 'preview') return [['¿Por qué esta sesión?', 'why'], ['¿Cuánto voy a tardar?', 'time'], ...(BR.enabled(S) ? [['Cámbiame un ejercicio', 'ask'], ['Hazla más corta', 'ask'], ['Hazla más dura', 'ask']] : [])];
   if (ctx.kind === 'summary') return [['¿Qué tal lo he hecho?', 'summary'], ['¿Qué mejoro la próxima vez?', 'summary']];
   if (ctx.kind === 'checkin') return [['¿Qué marco si estoy cansado?', 'checkin'], ['¿Y si me duele algo?', 'checkin']];
-  return [...(BR.enabled(S) ? ['Cámbiame la rutina de hoy', 'Organízame la semana', '¿Cómo va mi técnica?'] : []), ...CH.SUGGESTIONS].map(q => [q, 'ask']);
+  return [...(BR.enabled(S) ? ['Cámbiame la rutina de hoy', 'Organízame la semana', 'He hecho otro deporte', '¿Cómo va mi técnica?'] : []), ...CH.SUGGESTIONS].map(q => [q, 'ask']);
 }
 
 const bzPush = (msg) => { S.chat = S.chat || []; S.chat.push({ t: Date.now(), ...msg }); S.chat = S.chat.slice(-80); };
@@ -1403,6 +1533,26 @@ function openBruno() {
 }
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 
+// Abre el chat yendo al grano: envía la pregunta, o la deja empezada para que la termines (draft)
+function askBruno(text, draft = false) {
+  if (!S.profile) return;
+  if (ui.day) { ui.day = null; rerender(); }
+  const m = M.mem(S);
+  m.talks = (m.talks || 0) + 1;
+  bz.open = true; bz.view = 'chat';
+  renderBruno();
+  if (draft) { const el = document.getElementById('chat-in'); if (el) { el.value = text; el.focus(); el.setSelectionRange(text.length, text.length); } return; }
+  if (ui.chatBusy) return;
+  if (BR.enabled(S)) sendChat(text); else ctxAnswer(screenCtx().kind === 'analysis' ? 'analysis' : 'ask', text);
+}
+
+// Rutina creada o modificada por el entrenador, dentro del chat
+function planCard(c, open) {
+  return `<details class="plan-card" ${open ? 'open' : ''}><summary><span class="grow"><b>${esc(c.title)}</b><span class="muted small">${esc(c.when)} · ${c.items.length} ${c.items.length === 1 ? 'ejercicio' : 'ejercicios'}</span></span></summary>
+    ${routineList(c.items)}${c.note ? `<p class="muted small">${esc(c.note)}</p>` : ''}</details>`;
+}
+const canUndo = m => !!ui.undo && ui.undo.t === m.t && RT.planSnapshot(S) === ui.undo.after;
+
 function closeBruno() { bz.open = false; T.hush(); ui.rec?.stop(); renderBruno(); }
 
 // Configuración del cerebro con Claude (chat y perfil)
@@ -1445,7 +1595,9 @@ function chatMsg(m, i) {
   if (m.role === 'user') return `<div class="msg me"><div class="bubble-me">${esc(m.text)}</div></div>`;
   return `<div class="msg bruno"><div class="bubble" ${m.pending ? 'id="msg-pending"' : ''}>
     ${m.pending && !m.text ? '<span class="typing"><i></i><i></i><i></i></span>' : `<span class="msg-text">${esc(m.text)}</span>`}
-    ${m.did?.length ? `<div class="learned did">✅ ${m.did.map(esc).join('<br>✅ ')}</div>` : ''}
+    ${(m.cards || []).map(c => planCard(c, m.cards.length === 1)).join('')}
+    ${m.undone ? '<div class="learned">↩︎ Cambio deshecho</div>' : (m.cards?.length || m.did?.length) && !m.pending ? `<div class="row plan-act">${m.cards?.some(c => c.today) && i === S.chat.length - 1 ? '<button class="btn primary small" data-a="plan-go">💪 ¡Vamos!</button>' : ''}${canUndo(m) ? '<button class="btn ghost small" data-a="plan-undo">↩︎ Deshacer</button>' : ''}</div>` : ''}
+    ${m.did?.length && !m.undone ? `<div class="learned did">✅ ${m.did.map(esc).join('<br>✅ ')}</div>` : ''}
     ${m.learned?.length ? `<div class="learned">🧠 Me lo apunto: ${esc(m.learned.join('; '))}</div>` : ''}
     ${m.err ? `<div class="small muted">Detalle: ${esc(m.err)}</div>` : ''}
     ${m.quick && !m.answered ? `<div class="quick">${m.quick.options.map(o => `<button data-a="bz-quick" data-i="${i}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>` : ''}
@@ -1549,12 +1701,22 @@ function sendChat(text) {
   text = text.trim();
   if (!text || ui.chatBusy) return;
   if (BR.enabled(S)) {
-    brunoReply(async () => {
+    brunoReply(async reply => {
       const hist = S.chat.filter(m => !m.pending).slice(-24);
-      const show = partial => { const el = document.getElementById('msg-pending'); if (el) { el.innerHTML = `<span class="msg-text">${esc(partial)}</span>`; scrollChat(); } };
+      let said = '';
+      const paint = status => {
+        const el = document.getElementById('msg-pending');
+        if (!el) return;
+        el.innerHTML = `${said ? `<span class="msg-text">${esc(said)}</span>` : ''}${status ? `<div class="working" role="status"><span class="typing"><i></i><i></i><i></i></span>${esc(status)}</div>` : ''}`;
+        scrollChat();
+      };
+      const before = RT.planSnapshot(S);
+      let touched = false;
       try {
-        const r = await BR.reply(S, hist, { onText: show, onChange: refreshUnder, screen: screenText() });
-        return { text: r.text || (r.did.length ? 'Hecho.' : 'Te escucho. Cuéntame un poco más.'), mood: CH.moodOf(r.text), actions: r.actions, learned: r.learned, did: r.did };
+        const r = await BR.reply(S, hist, { onText: t => { said = t; paint(); }, onStatus: paint, onChange: () => { touched = true; refreshUnder(); }, screen: screenText() });
+        const after = RT.planSnapshot(S);
+        if (touched && after !== before) { ui.undo = { before, after, t: reply.t }; navigator.vibrate?.(30); }
+        return { cards: r.cards, text: r.text || (r.did.length || r.cards.length ? 'Hecho.' : 'Te escucho. Cuéntame un poco más.'), mood: CH.moodOf(r.text), actions: r.actions, learned: r.learned, did: r.did };
       } catch (e) {
         console.error(e);
         const d = BR.describeError(e);
@@ -2128,18 +2290,6 @@ function startPhotoWizard() {
 }
 
 // Inicio: el coach lo pide cuando toca; si no, un acceso discreto
-function photoHomeCard() {
-  const due = PH.photoDue(S);
-  if (due.due) {
-    return `<section class="card ph-due">
-      <div class="row">${mascot('happy', { size: 54, coach: CO.coachId(S) })}<div class="grow"><b>📸 ${due.first ? 'Tus fotos de inicio' : 'Toca seguimiento visual'}</b>
-      <div class="muted small">${due.first ? `${esc(CO.coachName(S))} te guía con siluetas. Unos 3 minutos.` : `Hace ${due.since} días de tus últimas fotos.`}</div></div></div>
-      <div class="row"><button class="btn primary small" data-a="ph-start">Realizar seguimiento</button><button class="btn ghost small" data-a="ph-snooze">Recuérdamelo en 3 días</button></div>
-    </section>`;
-  }
-  const n = (S.photos || []).length;
-  return `<section class="card row between" data-a="go" data-r="photos"><div><b>📸 Seguimiento visual</b><div class="muted small">${n ? `${n} ${n === 1 ? 'seguimiento' : 'seguimientos'} · próximo en ${due.days} ${due.days === 1 ? 'día' : 'días'}` : 'Fotos guiadas para ver tu cambio'}</div></div><span class="chev">›</span></section>`;
-}
 
 // ---------- Router ----------
 
@@ -2242,7 +2392,7 @@ const actions = {
     ui.confirm = null;
     const d = defaultState();
     const wasProgram = !!S.program?.active;
-    for (const k of ['levels', 'progress', 'struggle', 'levelUps', 'workouts', 'tests', 'analyses', 'xp', 'achievements', 'active', 'lastTemplate', 'program', 'photos', 'routines']) S[k] = d[k];
+    for (const k of ['levels', 'progress', 'struggle', 'levelUps', 'workouts', 'tests', 'analyses', 'xp', 'achievements', 'active', 'lastTemplate', 'program', 'photos', 'routines', 'activities']) S[k] = d[k];
     PDB.forgetURLs(); PDB.clearPhotos().catch(() => { /* sin fotos */ }); // también las fotos del seguimiento visual
     if (wasProgram) PG.startProgram(S); // el programa vuelve a empezar desde la etapa 1
     if (S.mygym) { S.mygym.planned = {}; S.mygym.resetAt = new Date().toISOString(); } // no volver a traer entrenos de antes
@@ -2367,11 +2517,43 @@ const actions = {
   'r-exit': () => { ui.routine = null; go('home'); },
   'an-run': () => runAnalysis(),
   'an-again': el => { if (ui.an?.videoUrl) URL.revokeObjectURL(ui.an.videoUrl); ui.an = null; go('analyze/' + el.dataset.id); },
-  'routine-del': el => {
-    const r = RT.clearRoutine(S, el.dataset.date ? { date: el.dataset.date } : { weekday: +el.dataset.day });
-    persist(); toast(esc(r.out)); rerender();
-  },
+  'routine-del': el => changePlan(() => RT.clearRoutine(S, el.dataset.date ? { date: el.dataset.date } : { weekday: +el.dataset.day })),
   'bz-open': () => openBruno(),
+  'bz-ask': el => askBruno(el.dataset.v),
+  'bz-draft': el => askBruno(el.dataset.v, true),
+  'tech-f': el => { ui.techEx = el.dataset.v || null; rerender(); },
+  'day-open': el => { ui.day = el.dataset.k; rerender(); document.querySelector('.day-sheet [data-a="day-close"]')?.focus({ preventScroll: true }); },
+  'day-close': () => { ui.day = null; rerender(); },
+  // Cambiar de pestaña no llena el botón «atrás» de pasos intermedios
+  'prof-tab': el => {
+    ui.profTab = el.dataset.v;
+    ui.confirm = null;
+    history.replaceState(null, '', `#/profile/${ui.profTab}`);
+    rerender();
+    window.scrollTo(0, 0);
+    document.getElementById(`tab-${ui.profTab}`)?.focus({ preventScroll: true });
+  },
+  'act-del': el => changePlan(() => AC.remove(S, el.dataset.id)),
+  'day-rest': el => changePlan(() => RT.setRest(S, el.dataset.k)),
+  'plan-go': () => {
+    ui.day = null;
+    if (bz.open) closeBruno();
+    if (S.active?.started) go('run'); else if (S.active) go('preview'); else actions['start-checkin']();
+  },
+  'plan-undo': () => {
+    const u = ui.undo;
+    if (!u || RT.planSnapshot(S) !== u.after) { toast('Ya no se puede deshacer: tu plan ha cambiado desde entonces.'); if (bz.open) renderBruno(); return; }
+    RT.restorePlan(S, u.before);
+    const msg = u.t && S.chat.find(m => m.t === u.t && m.role === 'bruno');
+    if (msg) msg.undone = true;
+    ui.undo = null;
+    document.querySelectorAll('.toast').forEach(x => x.remove());
+    persist();
+    // Si se deshace sobre una sesión que ya no existe, esa pantalla vuelve a Hoy
+    if (!S.active && /^#\/(preview|run)/.test(location.hash)) go('home'); else refreshUnder();
+    if (bz.open) renderBruno();
+    toast('↩︎ Hecho, todo como estaba.');
+  },
   'voice-test': () => { NV.unlock(); T.say(`${CO.coachHi(S)} ${CO.coachOf(S).push}`, true); },
   'br-save': async el => {
     const key = document.getElementById('br-key')?.value.trim() || '';
@@ -2805,7 +2987,15 @@ setInterval(tick, 250);
 
 // ---------- Arranque ----------
 
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => { ui.day = null; render(); });
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.day) actions['day-close'](); });
+window.addEventListener('keydown', e => {
+  const t = e.target.closest?.('.tabs [role="tab"]');
+  if (!t || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  const all = [...t.parentElement.children];
+  e.preventDefault();
+  actions['prof-tab'](all[(all.indexOf(t) + (e.key === 'ArrowRight' ? 1 : -1) + all.length) % all.length]);
+});
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (location.hash.startsWith('#/run')) { keepAwake(true); rerender(); } else if (/^#\/(home)?$/.test(location.hash) || !location.hash) rerender(); } });
 if (S.profile) {
   const fresh = C.checkAchievements(S);

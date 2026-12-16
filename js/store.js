@@ -12,6 +12,7 @@ export const defaultState = () => ({
   tests: [],
   body: [],
   analyses: [],
+  activities: [], // otros deportes contados en el chat (js/activities.js)
   photos: [],     // seguimiento visual: { id, date, mode, shots: [{ pose, key }], weight }; las imágenes en IndexedDB
   xp: 0,
   achievements: {},
@@ -60,6 +61,7 @@ async function syncMeta(state) {
       trainingDays: state.profile?.trainingDays || [],
       planDates: Object.fromEntries(Object.entries(state.routines?.dates || {}).map(([k, r]) => [k, !r.rest])),
       lastWorkout: training.length ? training[training.length - 1].date : null,
+      lastActivity: state.activities?.length ? state.activities[state.activities.length - 1].date : null,
       reminders: state.settings.reminders,
       reminderHour: state.settings.reminderHour,
     };

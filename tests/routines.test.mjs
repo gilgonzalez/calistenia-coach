@@ -150,3 +150,22 @@ test('sin Claude, pedir un cambio de rutina lo dice claro', () => {
   assert.match(CH.ruleReply(state(), 'Cámbiame la rutina de hoy').text, /Claude/);
   assert.doesNotMatch(CH.ruleReply(state(), '¿Qué entreno toca hoy?').text, /conectado a Claude/);
 });
+
+test('deshacer deja el plan exactamente como estaba', () => {
+  const st = state();
+  st.active = { session: C.buildSession(st, ck), started: false, step: 0, phase: 'warmup' };
+  const before = R.planSnapshot(st);
+  const r = run(st, 'set_routine', { date: today, title: 'Nueva', exercises: list });
+  assert.deepEqual(r.card.items[1], { id: 'core0', name: 'Plancha frontal', dose: '2×20 s' });
+  assert.equal(r.card.today, true);
+  run(st, 'set_training_days', { days: [2] });
+  run(st, 'set_level', { track: 'push', step: 1 });
+  R.restorePlan(st, before);
+  assert.equal(R.planSnapshot(st), before);
+  assert.deepEqual(st.profile.trainingDays, [1, 3, 5]);
+});
+
+test('el entrenador se entera de que deshiciste su cambio', () => {
+  const m = BR.toMessages([{ role: 'user', text: 'cambia' }, { role: 'bruno', text: 'Hecho.', undone: true }, { role: 'user', text: 'otra' }]);
+  assert.match(m[1].content, /deshizo/);
+});

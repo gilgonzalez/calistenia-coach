@@ -4,6 +4,7 @@ import { TRACKS, TRACK_ORDER, GOALS, ACHIEVEMENTS, TEST_FIELDS, WEEKDAYS_LONG } 
 import * as C from './coach.js';
 import * as PG from './program.js';
 import * as R from './routines.js';
+import * as AC from './activities.js';
 import * as TQ from './technique.js';
 import * as M from './memory.js';
 import { POSES, photoDue } from './photos.js';
@@ -64,12 +65,12 @@ const SECTIONS = {
   plan: 'plan y rutinas de los próximos 14 días', stats: 'estadísticas globales, racha, XP y rango', records: 'récords personales',
   tests: 'todas las evaluaciones', weight: 'historial de peso', achievements: 'medallas conseguidas y pendientes',
   technique: 'lista de todos los análisis de técnica en vídeo', photos: 'sesiones de fotos de seguimiento (fechas y poses; no puedes ver las imágenes)',
-  level_history: 'fechas de cada subida de nivel', mygym: 'estado de la conexión con MyGym',
+  level_history: 'fechas de cada subida de nivel', mygym: 'estado de la conexión con MyGym', activities: 'todos los otros deportes registrados (spinning, pádel, fútbol, HIIT…)',
 };
 
 export const TOOLS = [
   tool('get_app_data', `Consulta cualquier apartado de la app con todo su detalle. Apartados: ${Object.entries(SECTIONS).map(([k, v]) => `${k} = ${v}`).join('; ')}.`, {
-    sections: { type: 'array', items: { type: 'string', enum: Object.keys(SECTIONS) }, minItems: 1, maxItems: 13 },
+    sections: { type: 'array', items: { type: 'string', enum: Object.keys(SECTIONS) }, minItems: 1, maxItems: 14 },
   }, ['sections']),
   tool('get_technique_report', 'Abre un informe completo de análisis de técnica: fallos, correcciones, repeticiones y ángulos. Úsala antes de opinar sobre su técnica.', {
     id: { type: 'string', description: 'Id del análisis (entre corchetes en la lista de técnica)' },
@@ -131,6 +132,15 @@ export const TOOLS = [
   tool('log_weight', 'Registra su peso corporal de hoy cuando te lo diga.', {
     kg: { type: 'number', minimum: 25, maximum: 300 },
   }, ['kg']),
+  tool('log_activity', 'Registra otro deporte o actividad que ya ha hecho fuera de la calistenia: spinning, pádel, fútbol, HIIT, correr… Úsala siempre que te cuente que lo ha hecho, una vez por actividad, sin pedir permiso. Para corregir una ya registrada, pasa su id con todos los datos buenos. No la uses para planes futuros ni para sus entrenos de calistenia.', {
+    sport: { type: 'string', description: 'Nombre corto del deporte. Ej.: "Spinning", "Pádel"' },
+    minutes: { type: 'integer', minimum: 1, maximum: 900, description: 'Duración en minutos' },
+    level: { type: 'integer', minimum: 1, maximum: 3, description: 'Intensidad en su escala: 1 = suave, 2 = media, 3 = intensa. Omítelo si no lo dice ni se deduce de sus palabras.' },
+    date: { type: 'string', description: 'Día en que lo hizo, AAAA-MM-DD. Si se omite, hoy.' },
+    note: { type: 'string', description: 'Opcional: sensaciones o detalles útiles que haya contado' },
+    id: { type: 'string', description: 'Solo para corregir: id de la actividad' },
+  }, ['sport', 'minutes']),
+  tool('delete_activity', 'Borra una actividad de otro deporte registrada por error.', { id: { type: 'string' } }, ['id']),
   tool('suggest_action', 'Muestra un botón en el chat para llevarle a una pantalla de la app (empezar el entreno, evaluación, movilidad, fotos de seguimiento…). Úsala cuando le propongas hacer algo concreto ahora.', {
     screen: { type: 'string', enum: Object.keys(SCREENS) },
   }, ['screen']),
@@ -157,6 +167,8 @@ export function valid(name, i) {
     case 'set_training_days': return Array.isArray(i.days) && i.days.length >= 1 && i.days.length <= 7 && i.days.every(d => Number.isInteger(d) && d >= 0 && d <= 6);
     case 'set_goal': return GOALS.some(g => g.id === i.goal);
     case 'log_weight': return typeof i.kg === 'number' && i.kg >= 25 && i.kg <= 300;
+    case 'log_activity': return AC.valid(i);
+    case 'delete_activity': return typeof i.id === 'string';
     case 'suggest_action': return !!SCREENS[i.screen];
     default: return false;
   }
@@ -214,6 +226,7 @@ const READERS = {
     return `${orNone((st.photos || []).map(p => `${day(p.date)}: ${p.shots.map(x => POSES[x.pose]?.name || x.pose).join(', ')}${p.weight ? `, ${p.weight} kg` : ''}`), 'Sin fotos.')}\n${due.due ? 'Le toca hacerse fotos.' : 'Aún no le tocan fotos.'}`;
   },
   level_history: st => orNone((st.levelLog || []).map(l => `${day(l.date)}: ${TRACKS[l.track].name} → ${C.exerciseFor(st, l.track, l.to).name}`), 'Sin subidas registradas.'),
+  activities: st => orNone(AC.all(st).map(AC.line), 'Sin otros deportes registrados.'),
   mygym: st => `Entrenos importados de MyGym: ${st.workouts.filter(w => w.imported).length}. Sesiones enviadas allí sin terminar: ${Object.values(st.mygym?.planned || {}).map(p => `${p.templateName} (${day(p.at)})`).join(', ') || 'ninguna'}. Pendientes de valorar: ${st.workouts.filter(w => w.feedback === 'pending').length}.`,
 };
 
@@ -277,6 +290,8 @@ export function runTool(st, name, i) {
     }
     case 'set_goal': { st.profile.goal = i.goal; return { out: `Objetivo cambiado a ${GOALS.find(g => g.id === i.goal).name}.`, changed: true, did: `Objetivo: ${GOALS.find(g => g.id === i.goal).name}` }; }
     case 'log_weight': { st.body.push({ date: new Date().toISOString(), weight: Math.round(i.kg * 10) / 10 }); return { out: `Peso registrado: ${i.kg} kg.`, changed: true }; }
+    case 'log_activity': return AC.log(st, i);
+    case 'delete_activity': return AC.remove(st, i.id);
     case 'suggest_action': return { out: 'Botón mostrado.', action: { label: SCREENS[i.screen], go: i.screen } };
     default: return { out: 'Herramienta desconocida.', error: true };
   }
@@ -304,6 +319,11 @@ Sus rutinas las gestionas tú:
 - Diseña con criterio: parte de sus peldaños actuales, respeta su material, sus molestias y lo que entrenó en las últimas 48 horas, y deja equilibrio entre empuje, tirón, piernas y core salvo que pida otra cosa. Usa los ids del catálogo; un ejercicio libre, solo si no está.
 - No digas que has cambiado algo si la herramienta no lo ha confirmado.
 
+Otros deportes:
+- Cuando te cuente que ha hecho otro deporte, regístralo con log_activity. Su escala de intensidad va de 1 (suave) a 3 (intensa). Si no dice la duración, pregúntasela antes; si solo falta el nivel, regístralo y pregúntaselo después.
+- Cuenta de verdad para su evolución: valóralo como trabajo y resistencia, y úsalo al hablar de su fatiga, su recuperación, su constancia o un estancamiento. No le digas que está parado si ha hecho otro deporte.
+- No sustituye a la calistenia ni cambia su plan por sí solo. No toques la rutina por ello salvo que te lo pida; si ves un choque claro (mucha carga de piernas o cansancio acumulado), coméntaselo y propón el ajuste.
+
 Tu memoria:
 - Aprendes de cada conversación: cuando te cuente algo duradero sobre su cuerpo, su vida, sus gustos o su progreso, guárdalo con remember sin anunciarlo de forma pesada. Si algo deja de ser cierto, bórralo con forget.
 - Si te pide cambiar sus días de entreno o su objetivo, o te dice su peso, hazlo con la herramienta correspondiente y confírmaselo.
@@ -327,6 +347,9 @@ ${screen ? `\nEN PANTALLA AHORA: ${screen}\n` : ''}${live ? `\n${live}\n` : ''}
 PLAN DE LOS PRÓXIMOS DÍAS:
 ${R.planText(st)}
 
+OTROS DEPORTES (con ids para corregir o borrar; lista completa con get_app_data, activities):
+${AC.promptText(st)}
+
 ÚLTIMOS ANÁLISIS DE TÉCNICA (informe completo con get_technique_report):
 ${an.length ? an.map(TQ.analysisLine).join('\n') : '(ninguno)'}
 
@@ -345,8 +368,10 @@ export function toMessages(history) {
     const role = m.role === 'user' ? 'user' : 'assistant';
     if (!out.length && role === 'assistant') continue;
     const last = out[out.length - 1];
-    if (last?.role === role) last.content += `\n${m.text}`;
-    else out.push({ role, content: m.text });
+    // Si deshizo el cambio, el entrenador tiene que saberlo
+    const text = m.undone ? `${m.text}\n[Después, el usuario deshizo este cambio desde la app]` : m.text;
+    if (last?.role === role) last.content += `\n${text}`;
+    else out.push({ role, content: text });
   }
   while (out.length && out[out.length - 1].role === 'assistant') out.pop();
   return out;
@@ -365,14 +390,20 @@ export function describeError(e) {
 
 // ---------- Conversación ----------
 // onText(textoAcumulado) pinta en directo; onChange() avisa cuando una herramienta modifica el estado.
+const STATUS = {
+  get_workouts: 'Repasando tus entrenos…', get_app_data: 'Mirando tus datos…', get_technique_report: 'Leyendo tu informe de técnica…', exercise_info: 'Consultando el ejercicio…',
+  set_routine: 'Montando tu rutina…', edit_session: 'Ajustando la sesión…', clear_routine: 'Recolocando tu plan…', set_rest_day: 'Recolocando tu plan…',
+  set_training_days: 'Organizando tus días…', set_level: 'Ajustando tu nivel…', set_program: 'Actualizando tu programa…', set_goal: 'Cambiando tu objetivo…',
+  remember: 'Apuntándomelo…', forget: 'Actualizando lo que sé de ti…', log_weight: 'Anotando tu peso…', log_activity: 'Apuntando tu actividad…', delete_activity: 'Corrigiendo tu actividad…',
+};
 const MAX_TURNS = 10;
-export async function reply(st, history, { onText, onChange, screen } = {}) {
+export async function reply(st, history, { onText, onStatus, onChange, screen } = {}) {
   const api = await getClient();
   const messages = toMessages(history);
   if (!messages.length) throw new Error('Nada que responder');
   const system = [{ type: 'text', text: persona(st) }, { type: 'text', text: catalogPrompt(), cache_control: { type: 'ephemeral' } }, { type: 'text', text: situation(st, screen) }];
   let text = '';
-  const actions = [], learned = [], did = [];
+  const actions = [], learned = [], did = [], cards = [];
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     if (text && !/\s$/.test(text)) text += ' ';
     const stream = api.messages.stream({
@@ -384,9 +415,11 @@ export async function reply(st, history, { onText, onChange, screen } = {}) {
       output_config: { effort: 'low' }, // chat: rápido y suficiente
       cache_control: { type: 'ephemeral' },
     });
+    // En cuanto empieza a usar una herramienta se cuenta qué está haciendo
+    stream.on('streamEvent', ev => { if (ev.type === 'content_block_start' && ev.content_block.type === 'tool_use') onStatus?.(STATUS[ev.content_block.name] || 'Pensando…'); });
     stream.on('text', delta => { text += delta; onText?.(text); });
     const msg = await stream.finalMessage();
-    if (msg.stop_reason === 'refusal') return { text: text.trim() || 'Eso prefiero no responderlo. Hablemos de tu entreno.', actions, learned, did };
+    if (msg.stop_reason === 'refusal') return { text: text.trim() || 'Eso prefiero no responderlo. Hablemos de tu entreno.', actions, learned, did, cards };
     if (msg.stop_reason === 'pause_turn') { messages.push({ role: 'assistant', content: msg.content }); continue; }
     const uses = msg.content.filter(b => b.type === 'tool_use');
     // Una herramienta cortada por max_tokens no se ejecuta nunca
@@ -397,13 +430,13 @@ export async function reply(st, history, { onText, onChange, screen } = {}) {
       const r = runTool(st, u.name, u.input);
       if (r.action) actions.push(r.action);
       if (r.learned) learned.push(r.learned);
-      if (r.did) did.push(r.did);
+      if (r.card) cards.push(r.card); else if (r.did) did.push(r.did);
       if (r.changed) onChange?.();
       return { type: 'tool_result', tool_use_id: u.id, content: r.out, ...(r.error ? { is_error: true } : {}) };
     });
     messages.push({ role: 'user', content: results });
   }
-  return { text: text.trim(), actions, learned, did };
+  return { text: text.trim(), actions, learned, did, cards };
 }
 
 // Tras cada entreno, el coach reflexiona y guarda lo que aprende de ti (en segundo plano)

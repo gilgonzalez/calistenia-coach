@@ -7,6 +7,7 @@ import { sessionTracks, checkStage, stageInfo, stalledGoals } from './program.js
 import { sectionSteps, externalLoad, FEELING_LABEL } from './mygym-map.js';
 import { photoDue } from './photos.js';
 import { routineFor, itemToBlock } from './routines.js';
+import * as AC from './activities.js';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const dayKey = (d = new Date()) => {
@@ -60,6 +61,8 @@ export function analyzeHistory(state) {
   const skippedRecent = recent.reduce((n, w) => n + w.blocks.filter(b => b.skipped).length, 0);
   return { last, daysSince, avgRpe, recentCount: recent.length, count: ws.length, skippedRecent };
 }
+
+export const nextTitle = state => TEMPLATES[nextTemplate(state)].name;
 
 export function nextTemplate(state) {
   const order = ['A', 'B', 'C'];
@@ -171,6 +174,10 @@ export function buildSession(state, ck) {
     if (ext.tired) parts.push('Terminaste agotado, así que hoy prima la calidad sobre la intensidad.');
     notes.push({ icon: '🏋️', text: parts.join(' ') });
   }
+
+  // Otros deportes recientes: se tienen en cuenta, pero no cambian la sesión por sí solos
+  const sports = AC.within(state, 2);
+  if (sports.length) notes.push({ icon: AC.icon(sports[sports.length - 1].sport), text: `${sports.map(a => `${AC.text(a)} (${AC.whenText(a)})`).join('; ')}. Lo tengo en cuenta en tu carga; la sesión no cambia. Si notas las piernas o el cuerpo cargados, márcalo en agujetas y la ajusto.` });
 
   // 1. Molestias articulares: sustituir, no eliminar
   if (pains.length) {
@@ -717,6 +724,7 @@ export function coachMessage(state) {
   const vars = { name: p.name, days: h.daysSince };
   const trainedToday = training(state).some(w => dayKey(w.date) === today);
   const extra = [];
+  const tips = []; // consejos sueltos; evaluación y fotos tienen su propio sitio en Inicio
 
   // Semana floja
   const ws = weekStart(new Date());
@@ -725,18 +733,25 @@ export function coachMessage(state) {
   const dow = new Date().getDay();
   const plannedSoFar = p.trainingDays.filter(d => ((d + 6) % 7) < ((dow + 6) % 7)).length;
   if (doneWeek < plannedSoFar - 1 && !trainedToday) {
-    extra.push(fill(MSG.lowWeek, { done: doneWeek, target, weekday: WEEKDAYS_LONG[dow] }));
+    tips.push(fill(MSG.lowWeek, { done: doneWeek, target, weekday: WEEKDAYS_LONG[dow] }));
   }
   if (testDue(state).due && state.tests.length) extra.push(MSG.testDue);
   const ph = photoDue(state);
   if (ph.due) extra.push(ph.first ? MSG.photoFirst : fill(MSG.photoDue, { days: ph.since }));
-  if (h.skippedRecent >= 3) extra.push(MSG.skipping);
+  if (h.skippedRecent >= 3) tips.push(MSG.skipping);
   const strugg = Object.keys(state.struggle).find(t => state.struggle[t] >= 3);
-  if (strugg) extra.push(fill(MSG.struggle, { track: TRACKS[strugg].name.toLowerCase() }));
+  if (strugg) tips.push(fill(MSG.struggle, { track: TRACKS[strugg].name.toLowerCase() }));
+
+  extra.push(...tips);
 
   let level = 'neutral', text;
   if (!h.count) text = fill(pick(MSG.first, seed), vars);
   else if (trainedToday) { level = 'good'; text = fill(pick(MSG.doneToday, seed), vars); }
+  // Ha hecho otro deporte hace nada: no está parado, así que no hay bronca
+  else if (h.daysSince >= 2 && AC.within(state, 3).length) {
+    const a = AC.lastOne(state);
+    text = `${AC.icon(a.sport)} ${a.sport}, ${a.minutes} min ${AC.whenText(a)}: eso también suma. ${isTrainingDay(state) ? `Hoy toca calistenia, que llevas ${h.daysSince} días sin tocarla.` : 'Hoy no te toca calistenia: recupera bien.'}`;
+  }
   else if (h.daysSince >= 7) { level = 'bad'; text = fill(pick(MSG.terrible[tone], seed), vars); }
   else if (h.daysSince >= 4) { level = 'bad'; text = fill(pick(MSG.bad[tone], seed), vars); }
   else if (h.daysSince >= 2 && (isTrainingDay(state) || h.daysSince >= 3)) { level = 'warn'; text = fill(pick(MSG.warn[tone], seed), vars); }
@@ -744,5 +759,5 @@ export function coachMessage(state) {
   else { level = 'good'; text = fill(pick(MSG.restDay, seed), vars); }
 
   if (extra.length && level === 'neutral') level = 'warn';
-  return { level, text, extra, trainedToday };
+  return { level, text, extra, tips, trainedToday };
 }

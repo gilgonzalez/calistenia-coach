@@ -326,11 +326,6 @@ body.no-anim .page { animation: none; }
 .center { text-align: center; }
 
 /* ---- Entrenador ---- */
-.cycle-chip { display: inline-flex; gap: 6px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 5px 12px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
-.cycle-chip b { color: var(--text); }
-.card.review { border-left: 4px solid var(--accent); }
-.card.review.good { border-left-color: var(--ok); }
-.card.review.bad { border-left-color: var(--bad); }
 .stats.mini { margin: 10px 0 6px; gap: 6px; }
 .stats.mini div { padding: 8px 2px; background: var(--bg2); }
 .stats.mini b { font-size: 17px; }
@@ -340,9 +335,6 @@ body.no-anim .page { animation: none; }
 .goals button { display: flex; align-items: center; gap: 8px; text-align: left; border: 1px solid var(--line); background: var(--bg2); border-radius: 12px; padding: 10px; font-size: 14px; }
 .goals button span { font-size: 20px; }
 .goals button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--bg2)); font-weight: 700; }
-.card.tip { display: flex; gap: 12px; align-items: flex-start; }
-.card.tip > span { font-size: 26px; }
-.card.tip p { color: var(--muted); margin-top: 4px; }
 .ready { display: flex; gap: 14px; align-items: center; margin: 4px 0 10px; }
 .ring.sm { width: 70px; height: 70px; margin: 0; flex: none; }
 .ring.sm .big-count { width: 58px; height: 58px; font-size: 22px; }
@@ -483,6 +475,46 @@ body.bz-open { overflow: hidden; }
 .msg.bruno .bubble::before { display: none; }
 .quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .quick button { border: 1px solid var(--accent); background: transparent; color: var(--accent2); border-radius: 99px; padding: 7px 12px; font-size: 14px; font-weight: 600; }
+/* ---------- Agenda, rutinas en el chat y progreso de técnica ---------- */
+.wd { border: 0; padding: 0; background: none; }
+.ag-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 4px; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); }
+.ag-row:last-child { border: 0; }
+.ag-row b { display: block; }
+.ag-row b::first-letter, #day-t::first-letter { text-transform: uppercase; }
+.ag-ic { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--bg2); }
+.ag-row.routine .ag-ic { background: color-mix(in srgb, var(--accent) 22%, var(--bg2)); }
+.ag-row.today b { color: var(--accent2); }
+.agenda { padding: 4px 12px; }
+.rt-list { list-style: none; margin: 8px 0; padding: 0; }
+.rt-list li { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 14.5px; border-bottom: 1px solid var(--line); }
+.rt-list li:last-child { border: 0; }
+.rt-list li > b { white-space: nowrap; color: var(--accent2); }
+.rt-fig { width: 46px; min-height: 37px; flex: none; display: grid; place-items: center; background: var(--bg2); border-radius: 8px; }
+.plan-card { margin-top: 10px; padding: 10px 12px; background: var(--bg); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 14px; animation: card-in .35s cubic-bezier(.2, 1.2, .4, 1); }
+.plan-card summary { display: flex; align-items: center; cursor: pointer; list-style: none; }
+.plan-card summary::-webkit-details-marker { display: none; }
+.plan-card summary b { display: block; }
+.plan-card summary::after { content: '⌄'; color: var(--muted); transition: transform .2s; }
+.plan-card[open] summary::after { transform: rotate(180deg); }
+.plan-act:empty { display: none; }
+@keyframes card-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+.working { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--muted); font-size: 14px; }
+.blk .swap { flex: none; align-self: flex-start; }
+.delta { font-size: 13.5px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.delta.up { color: var(--ok); }
+.delta.down { color: var(--bad); }
+.chips.tech-f { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.chips.tech-f button { white-space: nowrap; font-size: 13.5px; }
+@property --sp { syntax: '<number>'; inherits: true; initial-value: 0; }
+.score-ring { width: 104px; height: 104px; flex: none; border-radius: 50%; display: grid; place-items: center; color: var(--bad); background: conic-gradient(currentColor calc(var(--sp) * 1%), var(--bg2) 0); animation: ring-in .9s ease-out; }
+.score-ring.ok { color: var(--ok); }
+.score-ring.mid { color: var(--warn); }
+.score-ring > div { width: 86px; height: 86px; border-radius: 50%; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+.score-ring b { font-size: 34px; }
+.score-ring small { color: var(--muted); margin-top: 3px; }
+@keyframes ring-in { from { --sp: 0; } }
+body.no-anim .score-ring, body.no-anim .sheet { animation: none; }
+@media (prefers-reduced-motion: reduce) { .score-ring, .plan-card, .sheet, .typing i { animation: none; } }
 .learned.did { color: var(--ok); }
 .learned { margin-top: 8px; font-size: 12.5px; color: #9fb7d0; border-top: 1px dashed var(--line); padding-top: 6px; }
 .mem-item { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
@@ -659,3 +691,38 @@ img.missing { visibility: hidden; }
 /* Cerebro con Claude */
 .brain-setup input, .brain-on select { margin: 6px 0; }
 .brain-setup .field, .brain-on .field { margin-top: 4px; }
+
+/* ---------- Inicio: hoy, pendiente, semana y camino ---------- */
+.cap::first-letter { text-transform: uppercase; }
+.day-hero { padding: 20px; border-radius: 22px; background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 16%, var(--card)), var(--card) 55%); }
+.today-lbl { color: var(--accent2); font-size: 14px; font-weight: 600; }
+.day-hero h2 { font-size: 26px; margin: 2px 0 0; text-wrap: balance; }
+.day-hero > p { margin: 4px 0 0; font-size: 15px; }
+.today-coach { display: flex; align-items: center; gap: 12px; width: 100%; margin: 16px 0 4px; padding: 0; text-align: left; font-size: 15px; background: none; border: 0; }
+.today-coach .mascot { flex: none; }
+.btn-link { min-height: 44px; padding: 8px 10px; background: none; border: 0; color: var(--muted); font-size: 14.5px; cursor: pointer; }
+.day-hero > .btn-link { display: block; margin: 4px auto 0; }
+.day-hero .row.center { justify-content: center; margin-top: 4px; }
+.h-sec { margin-top: 28px; }
+.h-sec h3 { margin: 0; }
+.h-list { margin-top: 4px; }
+.h-row { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; list-style: none; }
+.h-row::-webkit-details-marker, .h-more > summary::-webkit-details-marker { display: none; }
+summary.h-row::after, .h-more > summary::after { content: none !important; }
+.h-list > :last-child, .h-list > :last-child > .h-row { border-bottom: 0; }
+.h-row .grow { min-width: 0; }
+.h-row b, .h-row .muted { display: block; }
+.h-row .bar.thin { display: block; margin: 7px 0 6px; }
+.h-fold summary .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.h-ic { width: 28px; flex: none; text-align: center; font-size: 21px; }
+.h-fold .chev { transition: transform .2s; }
+.h-fold[open] .chev { transform: rotate(90deg); }
+.h-fold[open] > .h-row { border-bottom: 0; }
+.h-body { padding: 0 0 16px 42px; border-bottom: 1px solid var(--line); }
+.h-more > summary { display: flex; align-items: center; justify-content: center; list-style: none; }
+
+/* ---------- Pestañas del perfil ---------- */
+.tabs { position: sticky; top: 0; z-index: 5; display: flex; margin: 0 -16px 16px; padding: var(--safe-t) 16px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+.tabs button { flex: 1; min-height: 48px; padding: 0 4px; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font-size: 15px; font-weight: 600; }
+.tabs [aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .h-fold .chev { transition: none; } }

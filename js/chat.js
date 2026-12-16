@@ -1,6 +1,7 @@
 // Cerebro de Bruno.
 // 1) Respuestas instantáneas con los datos reales del usuario (sin conexión, sin IA).
 // 2) IA local opcional (WebLLM + WebGPU) para conversación libre, con el contexto del usuario.
+import * as AC from './activities.js';
 import { TRACKS, TRACK_ORDER, TEMPLATES, WARMUP, COOLDOWN, MOBILITY, RECOVERY, EXTRA, FINISHERS, PAIN_SWAP, YT, GOALS, WEEKDAYS_LONG } from './data.js';
 import * as C from './coach.js';
 import * as T from './trainer.js';
@@ -72,9 +73,9 @@ function todayPlan(st) {
 
 function goalReply(st) {
   const g = T.goalInfo(st);
-  if (!g) return { text: 'Aún no tienes un objetivo principal. Elige uno en tu perfil (primera dominada, pino, pistol…) y te hago la hoja de ruta.', mood: 'thinking', action: { label: '🎯 Elegir objetivo', go: 'profile' } };
+  if (!g) return { text: 'Aún no tienes un objetivo principal. Elige uno en tu perfil (primera dominada, pino, pistol…) y te hago la hoja de ruta.', mood: 'thinking', action: { label: '🎯 Elegir objetivo', go: 'profile/plan' } };
   if (g.general) return { text: 'Tu objetivo ahora es fuerza y hábito general. Buen punto de partida. Cuando quieras algo concreto, como tu primera dominada, cámbialo en el perfil y lo priorizo.', mood: 'happy' };
-  if (g.done) return { text: `¡Ya lo conseguiste: ${g.goal.name}! Toca elegir un objetivo nuevo, que aquí no se para.`, mood: 'proud', action: { label: '🎯 Nuevo objetivo', go: 'profile' } };
+  if (g.done) return { text: `¡Ya lo conseguiste: ${g.goal.name}! Toca elegir un objetivo nuevo, que aquí no se para.`, mood: 'proud', action: { label: '🎯 Nuevo objetivo', go: 'profile/plan' } };
   return {
     text: `Objetivo: ${g.goal.name}. Ahora estás en «${g.current}» y la meta es «${g.target}». ${g.remaining === 1 ? 'Te falta 1 checkpoint' : `Te faltan ${g.remaining} checkpoints`}; a tu ritmo actual, unas ${g.etaWeeks} semanas (hacia el ${g.eta.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })}).${g.adherence < 0.9 ? ' Si cumples todos tus días, llegarás antes. Así de simple.' : ' Vas a buen ritmo: no aflojes.'}`,
     mood: g.adherence < 0.6 ? 'serious' : 'happy',
@@ -91,9 +92,12 @@ function progressReply(st) {
   const ups = (st.levelLog || []).slice(-3).map(l => `${TRACKS[l.track].name.toLowerCase()} (nivel ${l.to + 1})`);
   let txt = `Esta semana llevas ${done} de ${target} sesiones. En total: ${s.workouts} ${s.workouts === 1 ? 'entreno' : 'entrenos'}, ${s.totalReps} repeticiones y ${s.weekStreak} ${s.weekStreak === 1 ? 'semana cumplida' : 'semanas cumplidas'} seguidas.`;
   if (ups.length) txt += ` Últimos checkpoints: ${ups.join(', ')}.`;
-  if (h.daysSince != null && h.daysSince >= 3) txt += duro(st) ? ` Pero llevas ${h.daysSince} días sin entrenar y eso lo tira todo abajo.` : ` Llevas ${h.daysSince} días sin entrenar: toca retomar.`;
+  const sp = AC.trend(st);
+  if (sp.sessions) txt += ` Además, ${sp.minutes} minutos de otros deportes en los últimos 7 días, que también cuentan como trabajo.`;
+  if (h.daysSince != null && h.daysSince >= 3 && sp.sessions) txt += ` Eso sí, ${h.daysSince} días sin calistenia.`;
+  else if (h.daysSince != null && h.daysSince >= 3) txt += duro(st) ? ` Pero llevas ${h.daysSince} días sin entrenar y eso lo tira todo abajo.` : ` Llevas ${h.daysSince} días sin entrenar: toca retomar.`;
   else if (done >= target) txt += ' Semana cumplida. Así me gusta.';
-  return { text: txt, mood: done >= target ? 'proud' : h.daysSince >= 3 ? 'angry' : 'happy' };
+  return { text: txt, mood: done >= target ? 'proud' : h.daysSince >= 3 && !sp.sessions ? 'angry' : 'happy' };
 }
 
 function recordsReply(st) {
@@ -175,7 +179,7 @@ function medicalRestReply(st) {
 
 const RULES = [
   // Sin Claude no puedo entender qué cambiar: lo digo claro en vez de fingir
-  { re: /\b(cambia(me|r)?|modifica(me|r)?|ajusta(me|r)?|quita(me|r)?|anade(me)?|anadir|sustituye(me)?|sustituir|hazme|preparame|creame|mueve(me)?)\b.*\b(rutinas?|entrenos?|entrenamientos?|sesion|ejercicios?)\b/, fn: () => ({ text: 'Para cambiar tus rutinas hablando necesito estar conectado a Claude. Conéctame en tu perfil con tu clave de API y te las preparo, las cambio o muevo días desde aquí mismo.', mood: 'thinking', action: { label: '🧠 Conectar a Claude', go: 'profile' } }) },
+  { re: /\b(cambia(me|r)?|modifica(me|r)?|ajusta(me|r)?|quita(me|r)?|anade(me)?|anadir|sustituye(me)?|sustituir|hazme|preparame|creame|mueve(me)?)\b.*\b(rutinas?|entrenos?|entrenamientos?|sesion|ejercicios?)\b/, fn: () => ({ text: 'Para cambiar tus rutinas hablando necesito estar conectado a Claude. Conéctame en tu perfil con tu clave de API y te las preparo, las cambio o muevo días desde aquí mismo.', mood: 'thinking', action: { label: '🧠 Conectar a Claude', go: 'profile/coach' } }) },
   { re: /(operad|me opere|operarme|operacion|cirugia|intervencion quirurgica|reposo|baja medica|convalecen|postoperatorio|me han dado puntos)/, fn: medicalRestReply },
   { re: /^(hola|buenas|hey|ey|que tal|buenos dias|buenas tardes|buenas noches|holi)\b/, fn: st => {
     const m = C.coachMessage(st);
@@ -264,6 +268,9 @@ Si te preguntan algo ajeno a entrenamiento, salud, descanso, nutrición o motiva
 
 DATOS DEL USUARIO:
 ${buildContext(st)}
+
+OTROS DEPORTES QUE PRACTICA (niveles de intensidad 1 a 3):
+${AC.promptText(st)}
 
 TU MEMORIA (úsala para personalizar, sin recitarla entera):
 ${M.memorySummary(st)}`;

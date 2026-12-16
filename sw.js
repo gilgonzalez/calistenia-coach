@@ -1,8 +1,8 @@
 // Service worker: offline + recordatorios en segundo plano
-const VERSION = 'cc-v24'; // súbelo al cambiar archivos
+const VERSION = 'cc-v25'; // súbelo al cambiar archivos
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
-  './js/app.js', './js/coach.js', './js/data.js', './js/store.js', './js/pose.js', './js/trainer.js', './js/chat.js', './js/mascot.js', './js/memory.js', './js/program.js', './js/exinfo.js', './js/figure.js', './js/speech.js', './js/coaches.js', './js/mygym.js', './js/mygym-map.js', './js/mygym-config.js', './js/mygym-catalog.js', './js/photos.js', './js/photo-db.js', './js/neural-voice.js', './js/voice-worker.js', './js/brain.js', './js/routines.js', './js/technique.js',
+  './js/app.js', './js/coach.js', './js/data.js', './js/store.js', './js/pose.js', './js/trainer.js', './js/chat.js', './js/mascot.js', './js/memory.js', './js/program.js', './js/exinfo.js', './js/figure.js', './js/speech.js', './js/coaches.js', './js/mygym.js', './js/mygym-map.js', './js/mygym-config.js', './js/mygym-catalog.js', './js/photos.js', './js/photo-db.js', './js/neural-voice.js', './js/voice-worker.js', './js/brain.js', './js/routines.js', './js/technique.js', './js/activities.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-180.png',
 ];
 
@@ -54,9 +54,12 @@ async function remind() {
   const trainingDay = planned ?? (m.trainingDays || []).includes(now.getDay());
   if (!trainingDay && (days == null || days < 3)) return;
   const duro = m.tone !== 'suave';
+  // Otro deporte en los dos últimos días: no está parado
+  const active = !!m.lastActivity && now - new Date(m.lastActivity) < 2 * 864e5;
+  if (!trainingDay && active) return;
   let body;
   if (days == null) body = duro ? 'Todavía no has hecho tu primer entreno. ¿A qué esperas?' : 'Tu primer entreno te está esperando.';
-  else if (days >= 5) body = duro ? `${days} días sin entrenar, ${m.name}. Esto ya es abandono. Hoy entrenas.` : `${days} días sin entrenar. Hoy es buen día para volver.`;
+  else if (days >= 5 && !active) body = duro ? `${days} días sin entrenar, ${m.name}. Esto ya es abandono. Hoy entrenas.` : `${days} días sin entrenar. Hoy es buen día para volver.`;
   else if (trainingDay) body = duro ? `Hoy toca entrenar, ${m.name}. No me hagas ir a buscarte.` : 'Hoy toca entrenar. ¡Vamos!';
   else body = duro ? `${days} días parado. Los músculos no crecen con excusas.` : `Llevas ${days} días sin entrenar.`;
   await self.registration.showNotification('Tu coach de calistenia', {

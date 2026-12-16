@@ -72,6 +72,19 @@ export const itemText = x => {
   return `${e?.name || x.exercise} ${x.sets}×${x.target}${(e?.type || x.type) === 'time' ? ' s' : ''}${(e ? e.side : x.per_side) ? ' por lado' : ''}`;
 };
 
+export const cardItem = x => { const e = findExact(x.exercise.trim()), t = itemText(x), n = e?.name || x.exercise; return { id: e?.id || null, name: n, dose: t.slice(n.length + 1) }; };
+
+// ---------- Deshacer ----------
+// Todo lo que un cambio de plan puede tocar, para poder dejarlo exactamente como estaba
+const PLAN_KEYS = ['routines', 'active', 'levels', 'progress', 'struggle', 'program', 'activities'];
+export const planSnapshot = st => JSON.stringify([PLAN_KEYS.map(k => st[k] ?? null), st.profile.trainingDays, st.profile.goal ?? null]);
+export function restorePlan(st, snap) {
+  const [vals, days, goal] = JSON.parse(snap);
+  PLAN_KEYS.forEach((k, i) => { st[k] = vals[i]; });
+  st.profile.trainingDays = days;
+  st.profile.goal = goal;
+}
+
 // ---------- Rutinas guardadas ----------
 export function routineFor(st, d = new Date()) {
   const r = st.routines;
@@ -85,6 +98,8 @@ export const validDate = s => {
   return !Number.isNaN(+d) && C.dayKey(d) === s;
 };
 const label = w => (w.date ? (w.date === C.dayKey() ? `hoy (${w.date})` : `el ${WEEKDAYS_LONG[new Date(`${w.date}T12:00`).getDay()]} ${w.date}`) : `todos los ${WEEKDAYS_LONG[w.weekday]}`);
+// Lo mismo para la persona: sin fechas técnicas
+const human = w => (!w.date ? label(w) : w.date === C.dayKey() ? 'hoy' : `el ${new Date(`${w.date}T12:00`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}`);
 const affectsToday = w => (w.date ? w.date === C.dayKey() : w.weekday === new Date().getDay());
 
 // Comprueba el «cuándo»: o una fecha (hoy o futura) o un día de la semana
@@ -125,7 +140,8 @@ export function setRoutine(st, { date, weekday, title, exercises, note }) {
   const free = exercises.filter(x => !findExact(x.exercise.trim())).map(x => x.exercise);
   return {
     out: `Rutina «${routine.title}» guardada para ${label(w)}: ${exercises.map(itemText).join(', ')}.${free.length ? ` Fuera del catálogo (se guardan como ejercicio libre): ${free.join(', ')}.` : ''}${gearWarning(st, exercises)}${extra}`,
-    changed: true, did: `Rutina «${routine.title}» para ${label(w)}`,
+    changed: true, did: `Rutina «${routine.title}» para ${human(w)}`,
+    card: { title: routine.title, when: human(w), note: routine.note, today: affectsToday(w) && routineFor(st) === routine, items: exercises.map(cardItem) },
   };
 }
 
@@ -138,7 +154,7 @@ export function setRest(st, date) {
     if (st.active && !st.active.started) { st.active = null; extra = ' He retirado la sesión que tenía preparada.'; }
     extra += liveWarning(st);
   }
-  return { out: `Descanso puesto para ${label({ date })}.${extra}`, changed: true, did: `Descanso ${label({ date })}` };
+  return { out: `Descanso puesto para ${label({ date })}.${extra}`, changed: true, did: `Descanso ${human({ date })}` };
 }
 
 export function clearRoutine(st, { date, weekday }) {
@@ -149,7 +165,7 @@ export function clearRoutine(st, { date, weekday }) {
   const box = date ? R.dates : R.week, k = date ?? weekday;
   if (!box[k]) return { out: `No hay nada puesto para ${label(w)}.`, error: true };
   delete box[k];
-  return { out: `Quitado lo de ${label(w)}: vuelve el plan normal.${affectsToday(w) ? refreshPrepared(st) + liveWarning(st) : ''}`, changed: true, did: `Vuelve el plan automático para ${label(w)}` };
+  return { out: `Quitado lo de ${label(w)}: vuelve el plan normal.${affectsToday(w) ? refreshPrepared(st) + liveWarning(st) : ''}`, changed: true, did: `Vuelve el plan normal para ${human(w)}` };
 }
 
 // ---------- Edición de la sesión preparada o en curso ----------
@@ -220,7 +236,8 @@ export function editSession(st, ops, reason) {
   if (prefix() !== done) return undo('Ese cambio alteraría series que ya ha hecho.');
   if (a.started && C.buildSteps(s).length <= a.step) return undo('No quedaría nada por hacer en el entreno en curso.');
   (s.notes = s.notes || []).push({ icon: '🤝', text: `Cambio acordado en el chat: ${did.join('; ')}.${reason ? ` ${reason.slice(0, 200)}` : ''}` });
-  return { out: `Hecho: ${did.join('; ')}.${gearWarning(st, ops.filter(o => o.exercise).map(o => o.exercise))}\n${sessionText(st)}`, changed: true, did: `Sesión de hoy: ${did.join('; ')}` };
+  return { out: `Hecho: ${did.join('; ')}.${gearWarning(st, ops.filter(o => o.exercise).map(o => o.exercise))}\n${sessionText(st)}`, changed: true, did: `Sesión de hoy: ${did.join('; ')}`,
+    card: { title: s.title || s.templateName, when: a.started ? 'entreno en curso' : 'sesión de hoy', note: did.join('; '), today: true, items: s.blocks.map(b => ({ id: b.exId, name: b.name, dose: doseTxt(b) })) } };
 }
 
 // ---------- Plan de los próximos días ----------

@@ -35,6 +35,20 @@ const doneTxt = a => (a.reps ? `${a.reps} reps` : a.hold ? `${a.hold.duration} s
 
 export const analysisLine = a => `[${a.id}] ${a.date.slice(0, 10)} · ${a.name}: ${a.score}/100${doneTxt(a) ? `, ${doneTxt(a)}` : ''}; ${a.issues?.length ? a.issues.map(i => i.title).join(', ') : 'sin errores'}`;
 
+// Análisis anterior del mismo ejercicio y qué ha cambiado desde entonces
+export function compare(st, a) {
+  const same = (st.analyses || []).filter(x => x.exId === a.exId);
+  const i = same.findIndex(x => x.id === a.id);
+  const prev = i > 0 ? same[i - 1] : null;
+  if (!prev) return null;
+  const now = new Set(a.issues.map(x => x.title)), before = new Set(prev.issues.map(x => x.title));
+  return {
+    prev, delta: a.score - prev.score, best: a.score > Math.max(...same.slice(0, i).map(x => x.score)),
+    fixed: [...before].filter(t => !now.has(t)), fresh: [...now].filter(t => !before.has(t)), still: [...now].filter(t => before.has(t)),
+    trend: same.slice(0, i + 1).slice(-10),
+  };
+}
+
 // Informe en texto para el entrenador
 export function reportText(a) {
   const x = expand(a);

@@ -610,7 +610,7 @@ export const MSG = {
   photoFirst: 'Hazte las fotos de inicio: dentro de unas semanas no te acordarás de cómo estabas y el espejo engaña. Te guío paso a paso.',
   photoDue: 'Han pasado {days} días desde tus últimas fotos. Toca seguimiento visual: misma luz, mismo sitio, y comparamos.',
   skipping: 'Últimamente te saltas ejercicios. Saltarse lo difícil es justo lo que te mantiene en el mismo sitio.',
-  struggle: 'En {track} llevas varias sesiones muy lejos del objetivo. Mira la pestaña Progreso: quizá toca bajar un nivel y hacerlo bien.',
+  struggle: 'En {track} llevas varias sesiones muy lejos del objetivo. Mira la pestaña Programa: quizá toca bajar un nivel y hacerlo bien.',
 };
 
 export const TEST_FIELDS = [

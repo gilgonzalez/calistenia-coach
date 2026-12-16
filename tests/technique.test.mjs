@@ -38,3 +38,11 @@ test('solo los informes más antiguos pierden la gráfica', () => {
   assert.equal(st.analyses[0].report.issues.length, 2);
   assert.ok(st.analyses[1].report.chart);
 });
+
+test('compara con el análisis anterior del mismo ejercicio', () => {
+  const an = (id, exId, score, ...t) => ({ id, exId, score, date: '2026-12-01T10:00:00Z', issues: t.map(title => ({ title })) });
+  const st = { analyses: [an('1', 'push3', 60, 'A', 'B'), an('x', 'core0', 99), an('2', 'push3', 75, 'B', 'C')] };
+  assert.equal(TQ.compare(st, st.analyses[0]), null);
+  const c = TQ.compare(st, st.analyses[2]);
+  assert.deepEqual([c.delta, c.best, c.fixed, c.still, c.fresh], [15, true, ['A'], ['B'], ['C']]);
+});
