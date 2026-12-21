@@ -24,6 +24,9 @@ import * as RT from './routines.js';
 import * as AC from './activities.js';
 import * as CL from './challenges.js';
 import * as TQ from './technique.js';
+import * as J from './journal.js';
+import * as JV from './journal-view.js';
+import * as MD from './media.js';
 
 let S = load();
 const ui = { ck: null, summary: null, testResult: null, test: {}, ob: null, cur: null, curKey: null, beeped: false, confirm: null, routine: null, an: null, editing: null, spoken: null, chatBusy: false, rec: null };
@@ -162,9 +165,10 @@ function barChart(bars, { h = 140, goal = null } = {}) {
 
 const nav = active => `
   <nav class="tabbar">
-    ${[['home', '🏠', 'Hoy'], ['program', '🗺️', 'Programa'], ['tech', '📹', 'Técnica'], ['history', '📊', 'Historial'], ['medals', '🏅', 'Logros'], ['profile', '👤', 'Perfil']]
-      .map(([r, i, l]) => `<a href="#/${r}" class="${active === r ? 'on' : ''}"><span>${i}</span>${l}</a>`).join('')}
+    ${[['home', '🏠', 'Hoy'], ['program', '🗺️', 'Programa'], ['journal', '📔', 'Diario'], ['tech', '📹', 'Técnica'], ['history', '📊', 'Progreso'], ['profile', '👤', 'Perfil']]
+      .map(([r, i, l]) => `<a href="#/${r}" class="${active === r || (r === 'history' && active === 'medals') ? 'on' : ''}"><span>${i}</span>${l}</a>`).join('')}
   </nav>`;
+const subtabs = cur => `<header class="top"><h1>Progreso</h1></header><nav class="subtabs" aria-label="Progreso">${[['history', 'Historial'], ['medals', 'Logros']].map(([r, l]) => `<a href="#/${r}" ${r === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
 
 const page = (body, active) => `<main class="page">${body}</main>${daySheet()}${challengeSheet()}${active ? nav(active) : ''}`;
 const REST_LINES = ['Respira hondo por la nariz. La siguiente serie es la que cuenta.', 'Un sorbo de agua y sacude los brazos.', 'Visualiza la técnica perfecta antes de empezar.', 'Afloja hombros y cuello. Tensión solo donde toca.', 'Lo estás haciendo bien. Mantén la calidad.', 'Piensa en la bajada lenta: ahí está la fuerza.', 'Concéntrate. Nada de móvil, que te estoy viendo.'];
@@ -823,6 +827,7 @@ function afterSet(restSecs) {
 function finish() {
   const a = S.active;
   ui.summary = C.finishSession(S, a.session, a.startedAt);
+  S.workouts[S.workouts.length - 1].coachNote = ui.summary.verdict; // su comentario en el diario; si hay IA, lo escribe ella
   ui.summary.cooldown = a.session.cooldown;
   ui.sheet = null;
   S.active = null;
@@ -834,8 +839,8 @@ function finish() {
   const w = C.training(S).slice(-1)[0];
   if (w && BR.enabled(S)) {
     BR.reflectOnWorkout(S, w).then(learned => {
-      if (!learned.length) return;
       persist();
+      if (!learned.length) return;
       toast(`🧠 ${esc(CO.coachName(S))} ha aprendido algo de este entreno: ${esc(learned[0])}`);
     }).catch(e => console.warn('Reflexión', e));
   }
@@ -864,6 +869,7 @@ function vSummary() {
     <section class="card"><b>🧑‍🏫 Correcciones del coach</b>${r.corrections.map(c => `<p class="note"><span>${c.icon}</span>${esc(c.text)}</p>`).join('')}</section>
     <section class="card"><b>🧊 Vuelta a la calma</b><p class="small muted">5 minutos de estiramientos guiados con temporizador. Tu cuerpo te lo agradecerá mañana.</p>
       <button class="btn primary big" data-a="routine" data-k="cooldown">🧊 Empezar vuelta a la calma</button></section>
+    <button class="btn ghost" data-a="go" data-r="journal/${C.dayKey()}">📔 Ver la página de hoy en mi diario</button>
     <button class="btn ghost" data-a="go" data-r="home">Terminar sin estirar</button>
   `);
 }
@@ -1024,7 +1030,7 @@ function exSheet(id) {
 function vExercise(id) {
   if (!exInfo(id)) { go('program'); return ''; }
   return page(`
-    <header class="top"><button class="back" data-a="go" data-r="program">‹</button><h2>Ficha</h2></header>
+    <header class="top"><button class="back" data-a="back" data-r="program">‹</button><h2>Ficha</h2></header>
     ${exSheet(id)}
   `, 'program');
 }
@@ -1042,7 +1048,7 @@ function vHistory() {
     return { label: `${d.getDate()}/${d.getMonth() + 1}`, v: ws.filter(w => { const x = C.dayKey(w.date); return x >= k && x < ek; }).length };
   });
   return page(`
-    <header class="top"><h1>Historial</h1></header>
+    ${subtabs('history')}
     <div class="stats">
       <div><b>${st.workouts}</b><span>entrenos</span></div>
       <div><b>${st.totalReps}</b><span>reps</span></div>
@@ -1068,7 +1074,7 @@ function vWorkout(id) {
   const m = C.modeInfo(w.mode);
   const ck = w.checkin;
   return page(`
-    <header class="top"><button class="back" data-a="go" data-r="history">‹</button><h2>${fmtDate(w.date)}</h2></header>
+    <header class="top"><button class="back" data-a="back" data-r="history">‹</button><h2>${fmtDate(w.date)}</h2></header>
     <section class="mode-card mode-${w.mode}"><div class="mode-emoji">${m.emoji}</div><div><b>${esc(w.title || m.label)}</b><p class="small">${w.duration} min${w.imported ? '' : ` · ${w.sets} series`} · +${w.xp} XP</p></div></section>
     ${ck ? `<section class="card small">Check-in: energía ${ck.energy}/5 · sueño ${ck.sleep}/5 · ganas ${ck.motivation}/5${ck.pain?.length ? ` · molestias: ${ck.pain.map(z => PAIN_ZONES[z]).join(', ')}` : ''}</section>` : ''}
     ${w.imported ? `<section class="card small">🏋️ Entreno hecho en la app de MyGym.${w.feeling ? ` Sensación: ${esc(w.feeling)}.` : ''}${w.notes ? `<p>${esc(w.notes)}</p>` : ''}</section>` : ''}
@@ -1091,7 +1097,7 @@ function vMedals(id) {
   const rank = C.rankFor(S.xp);
   const got = ACHIEVEMENTS.filter(a => S.achievements[a.id]).length;
   return page(`
-    <header class="top"><h1>Logros</h1></header>
+    ${subtabs('medals')}
     <section class="card rank-card"><div class="rank-big">${rank.icon}</div><div class="grow"><b>${rank.name}</b><div class="muted small">${S.xp} XP</div><div class="bar"><i style="width:${Math.round(rank.pct * 100)}%"></i></div><div class="muted small">${rank.next ? `Siguiente: ${rank.next.icon} ${rank.next.name} (${rank.next.xp} XP)` : 'Rango máximo'}</div></div></section>
     <details class="card"><summary>Todos los rangos</summary><ol class="ladder">${RANKS.map(r => `<li class="${S.xp >= r.xp ? 'done' : ''}">${r.icon} ${r.name} <span class="muted small">${r.xp} XP</span></li>`).join('')}</ol></details>
     <h3>Medallas · ${ch ? `${CL.won(ch)}/${CL.medals(ch).length}` : `${got}/${ACHIEVEMENTS.length}`}</h3>
@@ -1240,11 +1246,17 @@ function profAccount() {
       <p class="muted small">Los avisos en segundo plano dependen del navegador (funcionan mejor en Android con la app instalada). Al abrir la app, el coach siempre te dirá lo que piensa.</p>
     </section>
     <section class="card">
+      <b>📔 Fotos y vídeos del diario</b>
+      <label class="toggle"><input type="checkbox" data-a-change="save-videos" ${S.settings.saveVideos !== false ? 'checked' : ''}><span>Guardar en el diario los vídeos que analizo en Técnica</span></label>
+      <p class="muted small" id="jn-usage">Calculando el espacio…</p>
+      ${MD.videos(S).length ? `<button class="btn danger small" data-a="jn-videos">${ui.confirm === 'jn-videos' ? '¿Seguro? Toca otra vez para borrarlos' : 'Borrar todos los vídeos'}</button>` : ''}
+    </section>
+    <section class="card">
       <b>💾 Tus datos</b>
-      <p class="muted small">Todo se guarda solo en este dispositivo. Haz copias de seguridad de vez en cuando. Las fotos del seguimiento visual no van en la copia (pesan demasiado): se quedan en el móvil.</p>
+      <p class="muted small">Todo se guarda solo en este dispositivo. Haz copias de seguridad de vez en cuando. La copia lleva las notas de tu diario, pero no las fotos ni los vídeos (pesan demasiado): se quedan en el móvil.</p>
       <div class="row"><button class="btn ghost" data-a="export">Exportar</button><label class="btn ghost">Importar<input type="file" accept="application/json" id="import" hidden></label></div>
       <button class="btn danger small" data-a="progress-reset-ask">Reiniciar progreso (ejercicios y rutinas a 0)</button>
-      ${ui.confirm === 'progress-reset' ? dialog('¿Reiniciar tu progreso?', 'Se borran tus entrenos, niveles, evaluaciones, XP, logros y fotos de seguimiento, y los contadores y medallas de tus retos diarios. Se conservan tu perfil, tus retos (a cero), tus ajustes y la conexión con MyGym. No se puede deshacer (salvo que tengas una copia exportada).', 'Cancelar', 'Reiniciar', 'progress-reset') : ''}
+      ${ui.confirm === 'progress-reset' ? dialog('¿Reiniciar tu progreso?', 'Se borran tus entrenos, niveles, evaluaciones, XP, logros y fotos de seguimiento, y los contadores y medallas de tus retos diarios. Se conservan las notas, fotos y vídeos de tu diario, tu perfil, tus retos (a cero), tus ajustes y la conexión con MyGym. No se puede deshacer (salvo que tengas una copia exportada).', 'Cancelar', 'Reiniciar', 'progress-reset') : ''}
       <button class="btn danger small" data-a="reset">${ui.confirm === 'reset' ? '¿Seguro? Toca otra vez para borrar todo' : 'Borrar todos los datos'}</button>
     </section>
   `;
@@ -1492,7 +1504,7 @@ function vReport(id) {
   if (!a) { go('tech'); return ''; }
   const r = TQ.expand(a);
   return page(`
-    <header class="top"><button class="back" data-a="go" data-r="tech">‹</button><div class="grow" style="margin-left:12px"><h2>${esc(a.name)}</h2><div class="muted small">${new Date(a.date).toLocaleString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</div></div></header>
+    <header class="top"><button class="back" data-a="back" data-r="tech">‹</button><div class="grow" style="margin-left:12px"><h2>${esc(a.name)}</h2><div class="muted small">${new Date(a.date).toLocaleString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</div></div></header>
     ${reportBody(r, false, a)}
     ${r.legacy ? `<p class="small muted">Este análisis es anterior a los informes completos: ${r.issues.length ? 'solo se guardó este resumen' : 'solo se guardó la nota, sin errores detectados'}. Los nuevos se guardan enteros.</p>` : ''}
     ${askCoachBtn()}
@@ -1564,6 +1576,13 @@ function setupOverlay() {
   setTimeout(draw, 50);
 }
 
+// El vídeo analizado va a la página de hoy del diario. Si no se puede guardar, el informe sigue ahí
+function keepVideo(file, analysisId) {
+  if (!file || S.settings.saveVideos === false) return;
+  MD.saveFile(() => S, file, { day: C.dayKey(), analysisId }).then(() => { persist(); toast('📔 Vídeo guardado en tu diario'); })
+    .catch(e => toast(`⚠️ Informe guardado, pero el vídeo no. ${esc(e.message)}`));
+}
+
 async function runAnalysis() {
   const an = ui.an;
   const v = document.getElementById('an-video');
@@ -1593,6 +1612,7 @@ async function runAnalysis() {
     const fresh = C.checkAchievements(S);
     S.xp += 20 + fresh.length * 50;
     persist();
+    keepVideo(an.file, an.id);
     rerender();
     announce(fresh);
   } catch (e) {
@@ -1635,6 +1655,7 @@ const SCREEN_NAMES = { home: 'inicio', program: 'programa', progress: 'programa'
 function screenText() {
   const [name, arg] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
   const ctx = screenCtx();
+  if (name === 'journal') return JV.current();
   if (onChallenges()) return `sus retos diarios${chSel() ? ` (${chSel().name})` : ''}`;
   if (ctx.kind === 'analysis') return `el informe de técnica [${ctx.id}] de ${ctx.ex?.name}`;
   if (ctx.kind === 'set' || ctx.kind === 'rest') return `entreno en curso, ${ctx.kind === 'rest' ? 'descansando antes de' : 'en'} ${ctx.b.name}, serie ${ctx.st.s + 1} de ${ctx.b.targets.length}`;
@@ -1651,6 +1672,7 @@ function refreshUnder() {
   persist();
   ui.curKey = null;
   const name = (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
+  if (name === 'journal') { JV.refresh(); return; }
   if (['home', 'program', 'progress', 'preview', 'run', 'history', 'medals'].includes(name) || (onChallenges() && !ui.chForm)) rerender();
 }
 
@@ -1892,6 +1914,16 @@ async function logReps(reps, reply) {
   };
 }
 
+// Apunta en el diario desde el chat, sin IA
+function noteFromChat(text, kind, reply) {
+  const before = RT.planSnapshot(S);
+  const r = J.addNote(S, { text, kind, via: 'coach' });
+  if (!r.changed) return null;
+  refreshUnder();
+  ui.undo = { before, after: RT.planSnapshot(S), t: reply.t };
+  return { did: [r.did], actions: [J.pageButton(r.day)] };
+}
+
 function sendChat(text) {
   text = text.trim();
   if (!text || ui.chatBusy) return;
@@ -1919,6 +1951,8 @@ function sendChat(text) {
         console.error(e);
         const d = BR.describeError(e);
         // Sin conexión: respondo de memoria si puedo
+        const asked = d.kind === 'net' && J.parseNote(text), saved = asked && noteFromChat(asked, 'anecdote', reply);
+        if (saved) return { ...saved, text: 'Sin conexión, pero apuntado queda.', mood: 'happy' };
         const rule = d.kind === 'net' ? CH.ruleReply(S, text) : null;
         if (rule) return { ...rule, err: 'Sin conexión con Claude: te respondo de memoria.' };
         return { text: d.text, mood: 'worried', err: String(e?.message || e).slice(0, 160) };
@@ -1926,8 +1960,19 @@ function sendChat(text) {
     }, text);
     return;
   }
-  const learned = M.learnFromMessage(S, text);
+  const asked = J.parseNote(text);
+  if (asked) {
+    brunoReply(async reply => { await wait(400); return { text: 'Apuntado en tu diario.', mood: 'happy', ...noteFromChat(asked, 'anecdote', reply) }; }, text);
+    return;
+  }
+  const learned = M.learnFromMessage(S, text), kind = J.dayKind(text);
   brunoReply(async reply => {
+    const extra = kind && noteFromChat(text, kind, reply);
+    const r = await answer();
+    // Sin IA no sabe contestar, pero ya lo ha apuntado: que diga eso
+    if (extra && r.fallback) Object.assign(r, { text: 'Tomo nota: queda en tu diario y lo tendré en cuenta.', fallback: false });
+    return { ...r, ...extra };
+    async function answer() {
     const rule = CH.ruleReply(S, text);
     if (rule) { await wait(400 + Math.min(800, rule.text.length * 3)); return { ...rule, learned }; }
     if (CH.llmState() === 'ready') {
@@ -1953,6 +1998,7 @@ function sendChat(text) {
     await wait(450);
     if (learned.length) return { text: pick(['Entendido.', 'Tomo nota.', 'Vale, me lo quedo.']) + ' Lo tendré en cuenta para tus próximas sesiones.', mood: 'happy', learned };
     return { ...CH.fallback(S, CH.llmState()), learned };
+    }
   }, text);
 }
 
@@ -2496,6 +2542,7 @@ const VIEWS = {
   mygym: vMygym, 'mygym-w': vMygymWorkout, 'mygym-go': vMygymGo,
   home: vHome, checkin: vCheckin, preview: vPreview, run: vRun, summary: vSummary, program: vProgram, progress: vProgram, ex: vExercise, history: vHistory,
   workout: vWorkout, medals: vMedals, profile: vProfile, test: vTest, 'test-result': vTestResult, mobility: vMobility,
+  journal: () => `${JV.shell}${nav('journal')}`,
   routine: vRoutine, tech: vTech, analyze: vAnalyze, report: vReport,
   chat: () => { setTimeout(() => { history.replaceState(null, '', '#/home'); render(); openBruno(); }); return ''; },
 };
@@ -2504,8 +2551,9 @@ function render() {
   const [name, arg] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
   let html;
   if (!S.profile) html = vOnboarding();
-  else if (S.active?.started && name !== 'run' && name !== 'home' && !['program', 'progress', 'ex', 'history', 'medals', 'profile', 'workout', 'tech', 'analyze', 'report', 'chat'].includes(name)) { go('run'); return; }
+  else if (S.active?.started && name !== 'run' && name !== 'home' && !['program', 'progress', 'ex', 'journal', 'history', 'medals', 'profile', 'workout', 'tech', 'analyze', 'report', 'chat'].includes(name)) { go('run'); return; }
   else html = (VIEWS[name] || vHome)(arg);
+  JV.leave(); // guarda lo que se estuviera escribiendo en el diario
   if (html) { $app.innerHTML = html; animateFigures($app); $app.querySelectorAll('.rungs').forEach(r => { const n = r.querySelector('.rung.now'); if (n) r.scrollLeft = Math.max(0, n.offsetLeft - r.offsetLeft - 120); }); }
   if (name === 'summary' && ui.summary && !ui.summary.celebrated) {
     ui.summary.celebrated = true;
@@ -2524,14 +2572,22 @@ function render() {
   if (name !== 'run' && name !== 'routine') keepAwake(false);
   if (name === 'analyze') setupOverlay();
   if (name === 'photo-wizard' && ui.ph?.step === 'shot' && !ui.ph.camErr) attachCamera(); else stopCamera();
+  const jn = document.getElementById('jn');
+  if (jn) JV.mount(jn, arg, { state: () => S, persist, toast, mascot: size => mascot('happy', { size, coach: CO.coachId(S), name: CO.coachName(S) }) });
   PDB.hydrate($app);
   updateFab();
+  const use = document.getElementById('jn-usage');
+  if (use) MD.usage(S).then(u => {
+    const mb = n => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',')} MB`;
+    use.textContent = u.photos + u.videos ? `${u.photos} ${u.photos === 1 ? 'foto' : 'fotos'} (${mb(u.photoBytes)}) y ${u.videos} ${u.videos === 1 ? 'vídeo' : 'vídeos'} (${mb(u.videoBytes)}) guardados en este móvil.` : 'Aún no hay fotos ni vídeos en tu diario.';
+  }).catch(() => { use.textContent = ''; });
   if (name === 'tech') document.getElementById('tech-other')?.addEventListener('change', e => { if (e.target.value) go('analyze/' + e.target.value); });
   window.scrollTo(0, 0);
 }
 
 // Re-render sin saltar arriba (para selecciones dentro de la misma vista)
 function rerender() {
+  if (document.getElementById('jn') && location.hash.startsWith('#/journal')) { JV.refresh(); return; }
   const y = window.scrollY;
   document.body.classList.add('no-anim');
   render();
@@ -2543,6 +2599,8 @@ function rerender() {
 
 const actions = {
   go: el => go(el.dataset.r),
+  // Vuelve al diario si se abrió desde allí; si no, a su sitio de siempre
+  back: el => go(/^journal/.test(ui.from || '') ? ui.from : el.dataset.r),
   set: el => {
     const { g, k } = el.dataset;
     const v = isNaN(+el.dataset.v) ? el.dataset.v : +el.dataset.v;
@@ -2592,7 +2650,7 @@ const actions = {
     const wasProgram = !!S.program?.active;
     for (const k of ['levels', 'progress', 'struggle', 'levelUps', 'workouts', 'tests', 'analyses', 'xp', 'achievements', 'active', 'lastTemplate', 'program', 'photos', 'routines', 'activities']) S[k] = d[k];
     S.challenges = CL.restart(S);
-    PDB.forgetURLs(); PDB.clearPhotos().catch(() => { /* sin fotos */ }); // también las fotos del seguimiento visual
+    PDB.forgetURLs(); PDB.clearTracking().catch(() => { /* sin fotos */ }); // las del seguimiento visual; las del diario se quedan
     if (wasProgram) PG.startProgram(S); // el programa vuelve a empezar desde la etapa 1
     if (S.mygym) { S.mygym.planned = {}; S.mygym.resetAt = new Date().toISOString(); } // no volver a traer entrenos de antes
     persist();
@@ -2971,6 +3029,12 @@ const actions = {
     toast(`⚖️ Peso registrado: <b>${v} kg</b>`); announce(fresh);
   },
   export: () => exportData(S),
+  'jn-videos': async () => {
+    if (ui.confirm !== 'jn-videos') { ui.confirm = 'jn-videos'; rerender(); return; }
+    ui.confirm = null;
+    await MD.dropMedia(S, MD.videos(S).map(m => m.id));
+    persist(); toast('Vídeos borrados.'); rerender();
+  },
   // Seguimiento visual
   'ph-start': () => startPhotoWizard(),
   'ph-snooze': () => {
@@ -3129,7 +3193,7 @@ $app.addEventListener('change', async e => {
     if (box && eq && visible() !== shown) box.outerHTML = testForm(eq);
   } else if (t.dataset.anFile != null && t.files?.[0]) {
     if (ui.an.videoUrl) URL.revokeObjectURL(ui.an.videoUrl);
-    ui.an = { exId: ui.an.exId, status: 'idle', videoUrl: URL.createObjectURL(t.files[0]) };
+    ui.an = { exId: ui.an.exId, status: 'idle', videoUrl: URL.createObjectURL(t.files[0]), file: t.files[0] };
     rerender();
   } else if (t.dataset.phFile != null && t.files?.[0]) {
     photoFromFile(t.files[0]);
@@ -3145,6 +3209,8 @@ $app.addEventListener('change', async e => {
       if (!ok) { t.checked = false; return; }
     }
     S.settings.reminders = t.checked; persist();
+  } else if (t.dataset.aChange === 'save-videos') {
+    S.settings.saveVideos = t.checked; persist();
   } else if (t.dataset.aChange === 'br-model') {
     S.settings.brainModel = t.value; persist();
   } else if (t.dataset.aChange === 'neural') {
@@ -3207,7 +3273,7 @@ function tickRoutine(R) {
 function newDay() {
   const first = !ui.dayNow;
   ui.dayNow = C.dayKey();
-  if (!first && S.profile && ((onChallenges() && !ui.chForm) || /^#\/(home)?$/.test(location.hash) || !location.hash)) rerender();
+  if (!first && S.profile && ((onChallenges() && !ui.chForm) || /^#\/(home)?$|^#\/journal/.test(location.hash) || !location.hash)) rerender();
 }
 
 function tick() {
@@ -3242,7 +3308,11 @@ setInterval(tick, 250);
 
 // ---------- Arranque ----------
 
-window.addEventListener('hashchange', () => { ui.day = null; ui.chOpen = null; render(); });
+window.addEventListener('hashchange', e => {
+  const from = (e.oldURL.split('#/')[1] || ''), name = location.hash.replace(/^#\/?/, '').split('/')[0];
+  if (!['workout', 'report', 'ex'].includes(from.split('/')[0])) ui.from = from;
+  if (from.startsWith('journal') && location.hash === '#/journal') JV.goToday(); // tocar «Diario» estando dentro: a hoy
+  ui.day = null; ui.chOpen = null; render(); });
 window.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (ui.day) actions['day-close'](); else if (ui.chOpen) actions['ch-close'](); });
 window.addEventListener('keydown', e => {
   const t = e.target.closest?.('.tabs [role="tab"]');

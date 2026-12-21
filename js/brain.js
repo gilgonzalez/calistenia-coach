@@ -8,6 +8,7 @@ import * as AC from './activities.js';
 import * as G from './guided.js';
 import * as CL from './challenges.js';
 import * as TQ from './technique.js';
+import * as J from './journal.js';
 import * as M from './memory.js';
 import { POSES, photoDue } from './photos.js';
 import { buildContext, findExercise } from './chat.js';
@@ -41,7 +42,7 @@ async function getClient() {
 
 // ---------- Herramientas ----------
 const ZONES = Object.keys(M.ZONE_NAMES);
-const SCREENS = { checkin: '💪 Empezar entreno', program: '🗺️ Ver programa', history: '📊 Ver historial', profile: '👤 Ir al perfil', test: '📏 Hacer evaluación', mobility: '🧘 Movilidad', photos: '📸 Seguimiento visual', tech: '📹 Analizar técnica', 'profile/challenges': '🎯 Ver mis retos' };
+const SCREENS = { checkin: '💪 Empezar entreno', program: '🗺️ Ver programa', history: '📊 Ver historial', profile: '👤 Ir al perfil', test: '📏 Hacer evaluación', mobility: '🧘 Movilidad', photos: '📸 Seguimiento visual', tech: '📹 Analizar técnica', 'profile/challenges': '🎯 Ver mis retos', journal: '📔 Abrir mi diario' };
 const tool = (name, description, properties, required = []) => ({
   name, description, eager_input_streaming: true,
   input_schema: { type: 'object', properties, required, additionalProperties: false },
@@ -81,12 +82,12 @@ const SECTIONS = {
   plan: 'plan y rutinas de los próximos 14 días', stats: 'estadísticas globales, racha, XP y rango', records: 'récords personales',
   tests: 'todas las evaluaciones', weight: 'historial de peso', achievements: 'medallas conseguidas y pendientes',
   technique: 'lista de todos los análisis de técnica en vídeo', photos: 'sesiones de fotos de seguimiento (fechas y poses; no puedes ver las imágenes)',
-  level_history: 'fechas de cada subida de nivel', mygym: 'estado de la conexión con MyGym', activities: 'todos los otros deportes registrados (spinning, pádel, fútbol, HIIT…)', challenges: 'retos diarios: historial por días y medallas',
+  level_history: 'fechas de cada subida de nivel', mygym: 'estado de la conexión con MyGym', activities: 'todos los otros deportes registrados (spinning, pádel, fútbol, HIIT…)', challenges: 'retos diarios: historial por días y medallas', journal: 'diario: todas las notas por fecha, momentos destacados y días con fotos o vídeos',
 };
 
 export const TOOLS = [
   tool('get_app_data', `Consulta cualquier apartado de la app con todo su detalle. Apartados: ${Object.entries(SECTIONS).map(([k, v]) => `${k} = ${v}`).join('; ')}.`, {
-    sections: { type: 'array', items: { type: 'string', enum: Object.keys(SECTIONS) }, minItems: 1, maxItems: 15 },
+    sections: { type: 'array', items: { type: 'string', enum: Object.keys(SECTIONS) }, minItems: 1, maxItems: 16 },
   }, ['sections']),
   tool('get_technique_report', 'Abre un informe completo de análisis de técnica: fallos, correcciones, repeticiones y ángulos. Úsala antes de opinar sobre su técnica.', {
     id: { type: 'string', description: 'Id del análisis (entre corchetes en la lista de técnica)' },
@@ -140,6 +141,17 @@ export const TOOLS = [
   tool('forget', 'Borra un recuerdo que ya no es cierto (p. ej. una molestia curada). Usa el id entre corchetes de tu memoria.', {
     id: { type: 'string' },
   }, ['id']),
+  tool('write_journal', 'Escribe una nota en su diario, en la página de un día. Úsala cuando te pida apuntar algo en el diario y también, sin pedir permiso, cuando te cuente algo propio de un día concreto que querrá recordar: molestias, una mala noche, cómo se sintió, un logro o una anécdota. Las sesiones, retos, otros deportes, peso, medallas y fotos ya salen solos en su página: no los repitas. No la uses para planes futuros, preguntas ni charla sin importancia.', {
+    text: { type: 'string', description: 'La nota en primera persona, como si la escribiera él o ella, con sus palabras y sus detalles. Solo lo que ha contado: no añadas ni adornes nada.' },
+    day: { type: 'string', description: 'Día del que habla, AAAA-MM-DD. Si se omite, hoy. Nunca futuro.' },
+    kind: { type: 'string', enum: J.KINDS, description: 'anecdote = anécdota o logro; sleep = descanso; pain = molestias; mood = ánimo; other = otra cosa' },
+    reply: { type: 'string', description: 'Opcional: tu comentario al margen de la página, una frase corta (máximo 15 palabras).' },
+  }, ['text', 'kind']),
+  tool('edit_journal', 'Corrige una nota del diario: su texto, su día o tu comentario. Si te da más detalles de algo ya apuntado hoy, amplía esa nota en vez de crear otra.', {
+    id: { type: 'string', description: 'Id de la nota (entre corchetes en DIARIO)' },
+    text: { type: 'string', description: 'Texto completo que debe quedar' }, day: { type: 'string' }, reply: { type: 'string' },
+  }, ['id']),
+  tool('delete_journal', 'Borra una nota del diario. Solo si lo pide.', { id: { type: 'string' } }, ['id']),
   tool('get_workouts', 'Consulta el detalle de sus entrenos recientes: ejercicios, series hechas frente al objetivo, esfuerzo percibido y saltos. Úsala antes de opinar sobre cómo le fue un entreno concreto o cómo evoluciona en un ejercicio.', {
     days: { type: 'integer', minimum: 1, maximum: 1500, description: 'Cuántos días hacia atrás' },
     exercise: { type: 'string', description: 'Opcional: solo los ejercicios cuyo nombre contenga este texto' },
@@ -189,6 +201,9 @@ export function valid(name, i) {
   switch (name) {
     case 'remember': return M.MEMORY_CATS.includes(i.category) && typeof i.text === 'string' && i.text.trim().length > 2 && (i.zone == null || ZONES.includes(i.zone));
     case 'forget': return typeof i.id === 'string';
+    case 'write_journal': return typeof i.text === 'string' && i.text.trim().length > 1 && J.KINDS.includes(i.kind) && (i.day == null || typeof i.day === 'string') && (i.reply == null || typeof i.reply === 'string');
+    case 'edit_journal': return typeof i.id === 'string' && ['text', 'day', 'reply'].every(k => i[k] == null || typeof i[k] === 'string') && ['text', 'day', 'reply'].some(k => i[k] != null);
+    case 'delete_journal': return typeof i.id === 'string';
     case 'get_workouts': return Number.isInteger(i.days) && i.days >= 1 && i.days <= 1500 && (i.exercise == null || typeof i.exercise === 'string');
     case 'get_app_data': return Array.isArray(i.sections) && i.sections.length > 0 && i.sections.every(s => Object.hasOwn(SECTIONS, s));
     case 'get_technique_report': return typeof i.id === 'string';
@@ -272,6 +287,7 @@ const READERS = {
   level_history: st => orNone((st.levelLog || []).map(l => `${day(l.date)}: ${TRACKS[l.track].name} → ${C.exerciseFor(st, l.track, l.to).name}`), 'Sin subidas registradas.'),
   activities: st => orNone(AC.all(st).map(AC.line), 'Sin otros deportes registrados.'),
   challenges: CL.fullText,
+  journal: J.fullText,
   mygym: st => `Entrenos importados de MyGym: ${st.workouts.filter(w => w.imported).length}. Sesiones enviadas allí sin terminar: ${Object.values(st.mygym?.planned || {}).map(p => `${p.templateName} (${day(p.at)})`).join(', ') || 'ninguna'}. Pendientes de valorar: ${st.workouts.filter(w => w.feedback === 'pending').length}.`,
 };
 
@@ -299,6 +315,12 @@ export function runTool(st, name, i) {
       const a = (st.analyses || []).find(x => x.id === i.id);
       return a ? { out: TQ.reportText(a) } : { out: 'No existe ese análisis. Consulta la lista con get_app_data (technique).', error: true };
     }
+    case 'write_journal': {
+      const r = J.addNote(st, { text: i.text, day: i.day || undefined, kind: i.kind, via: 'coach', reply: i.reply });
+      return r.changed ? { ...r, action: J.pageButton(r.day) } : r;
+    }
+    case 'edit_journal': return J.editNote(st, i.id, i);
+    case 'delete_journal': return J.removeNote(st, i.id);
     case 'set_routine': return R.setRoutine(st, i);
     case 'set_warmup_or_stretches': return R.setPart(st, i);
     case 'clear_routine': return R.clearRoutine(st, i);
@@ -379,6 +401,11 @@ Retos diarios:
 - Son repeticiones que va sumando a ratos durante el día, aparte de sus sesiones. Cuando te cuente que ha hecho alguna, apúntala con log_challenge y dile cuánto le falta o felicítale si ha cumplido.
 - Anímale a cerrar el día y a cuidar la racha, sin repetirlo en cada mensaje. Es volumen real: tenlo en cuenta en la fatiga de empuje y tirón. Si tiene molestias ahí, antepón la recuperación a la racha.
 
+Su diario:
+- Es un cuaderno con una página por día. Lo que cuente de un día concreto (dormí fatal, me molestó el hombro, una anécdota) va con write_journal en la fecha de ese día; lo duradero va con remember. Si es las dos cosas, usa ambas.
+- Escribe solo lo que te ha contado, con sus palabras. Dile en pocas palabras que lo has apuntado.
+- Si te pregunta por algo del pasado, consulta el diario con get_app_data antes de responder.
+
 Tu memoria:
 - Aprendes de cada conversación: cuando te cuente algo duradero sobre su cuerpo, su vida, sus gustos o su progreso, guárdalo con remember sin anunciarlo de forma pesada. Si algo deja de ser cierto, bórralo con forget.
 - Si te pide cambiar sus días de entreno o su objetivo, o te dice su peso, hazlo con la herramienta correspondiente y confírmaselo.
@@ -407,6 +434,9 @@ ${AC.promptText(st)}
 
 RETOS DIARIOS (con ids; historial por días con get_app_data, challenges):
 ${CL.promptText(st)}
+
+DIARIO, ÚLTIMAS NOTAS (con ids; todo con get_app_data, journal):
+${J.promptText(st)}
 
 ÚLTIMOS ANÁLISIS DE TÉCNICA (informe completo con get_technique_report):
 ${an.length ? an.map(TQ.analysisLine).join('\n') : '(ninguno)'}
@@ -454,6 +484,7 @@ const STATUS = {
   set_training_days: 'Organizando tus días…', set_level: 'Ajustando tu nivel…', set_program: 'Actualizando tu programa…', set_goal: 'Cambiando tu objetivo…',
   remember: 'Apuntándomelo…', forget: 'Actualizando lo que sé de ti…', log_weight: 'Anotando tu peso…', log_activity: 'Apuntando tu actividad…', delete_activity: 'Corrigiendo tu actividad…',
   log_challenge: 'Sumando a tu reto…', save_challenge: 'Preparando tu reto…', delete_challenge: 'Borrando el reto…',
+  write_journal: 'Escribiendo en tu diario…', edit_journal: 'Corrigiendo tu diario…', delete_journal: 'Corrigiendo tu diario…',
 };
 const MAX_TURNS = 10;
 export async function reply(st, history, { onText, onStatus, onChange, screen } = {}) {
@@ -508,10 +539,13 @@ export async function reflectOnWorkout(st, w) {
     // sin streaming: sin eager_input_streaming
     tools: TOOLS.filter(t => t.name === 'remember' || t.name === 'forget').map(({ eager_input_streaming, ...t }) => t),
     output_config: { effort: 'low' },
-    messages: [{ role: 'user', content: `[Nota interna de la app, no es el usuario] Acaba de terminar este entreno:\n${fmtWorkout(w)}\n\nCompáralo con lo que recuerdas y con sus entrenos anteriores. Si aprendes algo duradero (un patrón, una dificultad que se repite, un progreso claro, una molestia que ya no aparece), guárdalo con remember o borra lo obsoleto con forget. Máximo 2 cambios. Si no hay nada nuevo, no uses herramientas. No escribas texto.` }],
+    messages: [{ role: 'user', content: `[Nota interna de la app, no es el usuario] Acaba de terminar este entreno:\n${fmtWorkout(w)}\n\nCompáralo con lo que recuerdas y con sus entrenos anteriores. Si aprendes algo duradero (un patrón, una dificultad que se repite, un progreso claro, una molestia que ya no aparece), guárdalo con remember o borra lo obsoleto con forget. Máximo 2 cambios. Si no hay nada nuevo, no uses herramientas.\n\nEscribe además, como único texto, tu comentario al margen de este entreno para su diario: una frase de 15 palabras como mucho, concreta y dirigida a él o ella. Nada más.` }],
   });
   if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') return [];
   const learned = [];
+  // El texto de la respuesta es su comentario al margen en la página del diario
+  const note = msg.content.filter(b => b.type === 'text').map(b => b.text).join(' ').replace(/\s+/g, ' ').trim();
+  if (note && note.length <= 200) w.coachNote = note;
   for (const u of msg.content.filter(b => b.type === 'tool_use')) {
     if (!valid(u.name, u.input)) continue;
     const r = runTool(st, u.name, u.input);

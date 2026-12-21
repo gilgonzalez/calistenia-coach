@@ -22,6 +22,7 @@ export const defaultState = () => ({
   active: null,
   lastTemplate: null,
   program: null,  // programa por etapas (js/program.js)
+  journal: { notes: [], media: [] }, // diario (js/journal.js); las fotos y vídeos, en IndexedDB
   routines: { week: {}, dates: {} }, // rutinas acordadas en el chat (js/routines.js)
   settings: { reminders: false, reminderHour: 19, voice: true },
 });

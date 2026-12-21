@@ -19,6 +19,7 @@ Luego ábrela en el móvil → iOS: Compartir → "Añadir a pantalla de inicio"
 ## Estructura
 - `js/data.js` — progresiones (6 escaleras), logros, rangos, mensajes del coach
 - `js/coach.js` — motor de adaptación del entreno, progresión, evaluaciones, broncas
+- `js/journal.js` — diario: páginas, momentos destacados y comparación; `js/journal-view.js` lo pinta como cuaderno y `js/media.js` guarda sus fotos y vídeos
 - `js/app.js` — interfaz
 - `sw.js` — offline + recordatorios. **Sube `VERSION` cuando cambies archivos.**
 

@@ -30,6 +30,11 @@ export const putPhoto = (key, blob) => tx('readwrite', s => s.put(blob, key));
 export const getPhoto = key => tx('readonly', s => s.get(key));
 export const deletePhotos = keys => tx('readwrite', s => keys.forEach(k => s.delete(k)));
 export const clearPhotos = () => tx('readwrite', s => s.clear());
+// Solo las del seguimiento visual: las del diario llevan el prefijo «d-»
+export async function clearTracking() {
+  const keys = await tx('readonly', s => s.getAllKeys());
+  await deletePhotos(keys.filter(k => !String(k).startsWith('d-')));
+}
 
 // URLs de las miniaturas, cacheadas mientras la app está abierta
 const urls = new Map();

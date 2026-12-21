@@ -77,7 +77,7 @@ export const cardItem = x => { const e = findExact(x.exercise.trim()), t = itemT
 
 // ---------- Deshacer ----------
 // Todo lo que un cambio de plan puede tocar, para poder dejarlo exactamente como estaba
-const PLAN_KEYS = ['routines', 'active', 'levels', 'progress', 'struggle', 'program', 'activities', 'challenges'];
+const PLAN_KEYS = ['routines', 'active', 'levels', 'progress', 'struggle', 'program', 'activities', 'challenges', 'journal'];
 export const planSnapshot = st => JSON.stringify([PLAN_KEYS.map(k => st[k] ?? null), st.profile.trainingDays, st.profile.goal ?? null]);
 export function restorePlan(st, snap) {
   const [vals, days, goal] = JSON.parse(snap);

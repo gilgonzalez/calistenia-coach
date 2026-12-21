@@ -1,0 +1,4 @@
+Mynerve: Copyright 2022 The Mynerve Project Authors (https://github.com/carolinashort/MyNerve)
+Caveat Brush: Copyright 2015 Google Inc. All Rights Reserved.
+
+Ambas se distribuyen con la SIL Open Font License, Version 1.1: https://openfontlicense.org
