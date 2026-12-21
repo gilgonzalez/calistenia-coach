@@ -48,9 +48,29 @@ test('completar con el id conserva lo que ya había; el formulario lo sustituye 
 });
 
 test('datos imposibles se descartan o se rechazan', () => {
-  assert.equal(BR.valid('log_activity', { sport: 'Pádel', minutes: 90, sets: 'x' }), false);
-  assert.equal(BR.valid('log_activity', { sport: 'Pádel', minutes: 90, partners: 3 }), false);
+  const r = BR.runTool(state(), 'log_activity', { sport: 'Pádel', minutes: 90, sets: 'x', partners: 3 });
+  assert.ok(r.changed && /NO se ha guardado: .*partners 3.*sets "x"/.test(r.out), r.out);
   assert.deepEqual(SP.details('Pádel', { sets: [[6], ['a', 2]], pulse: 999 }), {});
+});
+
+test('da igual cómo mande Claude el marcador y los nombres', () => {
+  for (const sets of ['6-3 4-6 6-4', ['6-3', '4-6', '6-4'], [['6', '3'], ['4', '6'], ['6', '4']], [{ own: 6, rival: 3 }, { own: 4, rival: 6 }, { own: 6, rival: 4 }]]) {
+    const a = log(state(), { sport: 'Pádel', minutes: 90, sets, partners: 'Marta', rivals: 'Luis y Dani', pulse: '141' });
+    assert.deepEqual([a.sets, a.partners, a.rivals, a.pulse, a.result], [[[6, 3], [4, 6], [6, 4]], ['Marta'], ['Luis', 'Dani'], 141, 'won']);
+  }
+  assert.deepEqual(log(state(), { sport: 'Fútbol', minutes: 60, score: '4-2' }).score, [4, 2]);
+  assert.deepEqual(log(state(), { sport: 'Pádel', minutes: 60, sets: [6, 3] }).sets, [[6, 3]]);
+});
+
+test('lo que quedó escrito en la nota pasa a la ficha, y solo una vez', () => {
+  const st = state(), base = { sport: 'Pádel', minutes: 90, level: 3, date: new Date().toISOString() };
+  st.activities = [{ ...base, id: 'a', note: 'Partido con Marta contra Luis y Dani. Ganaron 6-3 4-6 6-4.' }, { ...base, id: 'b', note: 'Con viento y mucho calor, el 21-12' }, { ...base, id: 'c', note: 'Clase con Toni, bandeja' }];
+  assert.equal(AC.recover(st), 2);
+  const [a, b, c] = st.activities;
+  assert.deepEqual([a.mode, a.sets, a.partners, a.rivals, a.result], ['match', [[6, 3], [4, 6], [6, 4]], ['Marta'], ['Luis', 'Dani'], 'won']); assert.ok(a.note.startsWith('Partido'));
+  assert.equal(b.sets, undefined); assert.equal(b.partners, undefined); assert.deepEqual([c.mode, c.teacher], ['class', 'Toni']);
+  delete a.sets; assert.equal(AC.recover(st), 0);
+  const n = log(state(), { sport: 'Pádel', minutes: 90, result: 'lost', note: 'Con Marta. 6-3 6-4 para ellos' }); assert.equal(n.result, 'lost'); assert.equal(n.sets, undefined);
 });
 
 test('sin IA entiende frases sencillas y no confunde planes ni preguntas', () => {

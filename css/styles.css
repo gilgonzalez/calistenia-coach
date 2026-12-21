@@ -462,7 +462,7 @@ body.bruno-talking .mascot .m-talk { display: inline; transform-box: fill-box; t
 body.bz-open { overflow: hidden; }
 .bz-grab { width: 42px; height: 5px; border-radius: 99px; background: var(--line); margin: 8px auto 0; flex: none; }
 .bz-top { display: flex; gap: 12px; align-items: center; padding: 6px 14px 10px; border-bottom: 1px solid var(--line); flex: none; }
-.bz.open .bz-top .mascot { animation: popIn .55s cubic-bezier(.2, 1.4, .4, 1); }
+.bz.open.pop .bz-top .mascot { animation: popIn .55s cubic-bezier(.2, 1.4, .4, 1); }
 @keyframes popIn { from { transform: translateY(40px) scale(.4) rotate(-12deg); opacity: 0; } to { transform: none; opacity: 1; } }
 .bz-btns { display: flex; flex-direction: column; gap: 6px; align-self: flex-start; }
 .bz-tabs { display: flex; gap: 6px; margin-top: 6px; }
@@ -828,3 +828,6 @@ button.list-item { width: 100%; text-align: left; }
 .ch-say p { margin: 0; font-size: 16px; }
 @media (prefers-reduced-motion: reduce) { .ch-water, .plate { transition: none; } .ch-water::before, .bar-rod .load, .ch-fly { animation: none; } }
 @media (max-height: 720px) { .ch-water + .ch-mark { display: none; } .ch-scene { height: 230px; } .ch-fig .fig { height: 118px; } .ch-fig .fig-back { height: 154px; } .ch-fig .fig-side { height: 160px; } .ch-count b { font-size: 54px; } .ch-flame { top: 98px; } }
+
+/* Al repintar el chat no se repite la entrada de las tarjetas antiguas */
+.msg:not(:last-child) .plan-card { animation: none; }

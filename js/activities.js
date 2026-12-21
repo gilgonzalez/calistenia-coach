@@ -24,12 +24,7 @@ export const valid = i => typeof i.sport === 'string' && i.sport.trim().length >
   && Number.isInteger(i.minutes) && i.minutes >= 1 && i.minutes <= 900
   && (i.level == null || [1, 2, 3].includes(i.level))
   && (i.date == null || typeof i.date === 'string') && (i.note == null || typeof i.note === 'string') && (i.id == null || typeof i.id === 'string')
-  && (i.reply == null || typeof i.reply === 'string') && SP.FIELDS.every(f => i[f] == null || TYPES[typeof i[f] === 'object' ? 'list' : typeof i[f]]?.includes(f));
-// Tipo de cada dato propio; lo que no encaje en el deporte lo descarta SP.details
-const TYPES = {
-  string: ['mode', 'result', 'teacher', 'title', 'topic', 'round', 'position'], list: ['partners', 'rivals', 'sets', 'score', 'exercises'],
-  number: ['goals', 'assists', 'rating', 'km', 'watts', 'rounds', 'work', 'rest', 'pulse', 'pulseMax', 'kcal'],
-};
+  && (i.reply == null || typeof i.reply === 'string') && true; // los datos propios los ordena SP.details; de lo que no entienda se avisa en la respuesta
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // Registra una actividad o, con id, corrige una ya registrada. whole: los datos propios sustituyen a los que había
@@ -43,19 +38,34 @@ export function log(st, i, { whole = false } = {}) {
   if (daysBetween(k, today) > 366) return { out: 'Solo se registran actividades del último año.', error: true };
   const raw = i.sport.trim();
   const sport = raw[0].toUpperCase() + raw.slice(1);
-  const own = SP.details(sport, { ...(old && !whole ? old : {}), ...Object.fromEntries(SP.FIELDS.filter(f => i[f] != null).map(f => [f, i[f]])), ...(old && !whole && i.result && !i.sets && !i.score && SP.fromScore(old) !== i.result ? { sets: undefined, score: undefined } : {}) }); // un resultado que contradice el marcador guardado lo sustituye
+  // Lo que venga suelto en la nota rellena los huecos de la ficha
+  const hint = whole ? {} : SP.fromNote(sport, i.note, i.mode ?? old?.mode);
+  if (i.result && SP.fromScore(hint) && SP.fromScore(hint) !== i.result) { delete hint.sets; delete hint.score; }
+  const own = SP.details(sport, { ...hint, ...(old && !whole ? old : {}), ...Object.fromEntries(SP.FIELDS.filter(f => i[f] != null).map(f => [f, i[f]])), ...(old && !whole && i.result && !i.sets && !i.score && SP.fromScore(old) !== i.result ? { sets: undefined, score: undefined } : {}) }); // un resultado que contradice el marcador guardado lo sustituye
   const twin = all(st).find(a => a !== old && dayKey(a.date) === k && plain(a.sport) === plain(sport) && a.minutes === i.minutes && (i.level == null || a.level === i.level) && SP.FIELDS.every(f => own[f] == null || a[f] == null || same(own[f], a[f])));
   if (twin) return { out: `Ya estaba registrada [${twin.id}]: no la dupliques. Para añadirle datos, repite con ese id.` };
   const sameDay = old && dayKey(old.date) === k;
   const a = {
     id: old?.id || uid(), sport, minutes: i.minutes, level: i.level ?? (whole ? null : old?.level) ?? null,
-    note: (i.note ?? old?.note ?? '').slice(0, 240), reply: (i.reply ?? old?.reply ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
+    read: true, note: (i.note ?? old?.note ?? '').slice(0, 240), reply: (i.reply ?? old?.reply ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
     ...own, ...(old?.asked ? { asked: old.asked } : {}),
     date: sameDay ? old.date : k === today ? new Date().toISOString() : new Date(`${k}T12:00`).toISOString(),
   };
   st.activities = [...all(st).filter(x => x !== old), a].sort((x, y) => Date.parse(x.date) - Date.parse(y.date));
-  const q = SP.question(a);
-  return { out: `${old ? 'Corregida' : 'Registrada'} ${line(a)}\n${q ? `La app le pregunta ahora con botones: «${q.ask}» No se lo preguntes tú.\n` : ''}${summary(st)}`, changed: true, act: a.id, did: `${icon(sport)} ${text(a)} (${whenText(a)})` };
+  const q = SP.question(a), miss = SP.lost(sport, i, a);
+  return { out: `${old ? 'Corregida' : 'Registrada'} ${line(a)}\n${miss.length ? `NO se ha guardado: ${miss.map(f => `${f} ${JSON.stringify(i[f])}`).join(', ')}. Corrígelo con este id si es un dato bueno; no digas que está apuntado.\n` : ''}${q ? `La app le pregunta ahora con botones: «${q.ask}» No se lo preguntes tú.\n` : ''}${summary(st)}`, changed: true, act: a.id, did: `${icon(sport)} ${text(a)} (${whenText(a)})` };
+}
+
+// Actividades apuntadas con una versión anterior: el marcador y los nombres estaban solo en la nota
+export function recover(st) {
+  let n = 0;
+  for (const a of all(st)) {
+    if (a.read) continue;
+    a.read = true;
+    const own = SP.details(a.sport, { ...SP.fromNote(a.sport, a.note, a.mode), ...a });
+    if (SP.FIELDS.some(f => own[f] != null && a[f] == null)) { Object.assign(a, own); n++; }
+  }
+  return n;
 }
 
 // Respuesta a una pregunta de la ficha. value null: la salta; all: no preguntar más

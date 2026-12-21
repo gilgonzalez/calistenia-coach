@@ -40,10 +40,25 @@ const OWN = {
 };
 export const fieldsFor = (kind, mode) => [...(OWN[`${kind}:${mode || ''}`] || OWN[`${kind}:`]), ...COMMON];
 
+// Acepta las formas en que puede llegar un dato («6-3», { a: 6, b: 3 }, "140", «Marta y Luis») y lo pasa a la suya
+const NUMERIC = ['goals', 'assists', 'rating', 'km', 'watts', 'rounds', 'work', 'rest', 'pulse', 'pulseMax', 'kcal'];
+const toPair = x => (typeof x === 'string' ? pairs(x)[0] : x && typeof x === 'object' && !Array.isArray(x) ? Object.values(x) : x);
+const numeric = l => (Array.isArray(l) ? l.map(n => (typeof n === 'string' && n.trim() !== '' ? Number(n) : n)) : l);
+function shape(f, x) {
+  if (x == null) return x;
+  if (NUMERIC.includes(f)) return typeof x === 'string' && x.trim() ? Number(x.trim().replace(',', '.')) : x;
+  if (['partners', 'rivals', 'exercises'].includes(f)) return typeof x === 'string' ? splitNames(x) : Array.isArray(x) ? x.map(n => (n && typeof n === 'object' ? n.name || n.nombre : n)) : x;
+  if (f === 'score') return numeric(toPair(x));
+  if (f === 'sets') { const l = typeof x === 'string' ? pairs(x) : Array.isArray(x) ? (x.length === 2 && x.every(n => typeof n === 'number') ? [x] : x) : x; return Array.isArray(l) ? l.map(s => numeric(toPair(s))) : l; }
+  return x;
+}
+// Datos recibidos que no se han podido guardar, para decírselo al coach
+export const lost = (sport, raw, saved) => FIELDS.filter(f => raw[f] != null && raw[f] !== '' && !(Array.isArray(raw[f]) && !raw[f].length) && saved[f] == null);
+
 // Deja solo datos válidos y propios del deporte; deduce el tipo y el resultado cuando se puede
 export function details(sport, raw) {
   const kind = kindOf(sport), d = {};
-  for (const f of FIELDS) { const x = CLEAN[f](raw[f]); if (x !== undefined) d[f] = x; }
+  for (const f of FIELDS) { const x = CLEAN[f](shape(f, raw[f])); if (x !== undefined) d[f] = x; }
   if (MODES[kind]) {
     if (!MODES[kind][d.mode]) delete d.mode;
     if (!d.mode && kind === 'padel') d.mode = d.sets || d.result || d.partners || d.rivals ? 'match' : d.topic || d.teacher ? 'class' : undefined;
@@ -127,6 +142,24 @@ export function question(a, all = []) {
 export function answer(a, id, value) {
   const got = Q[id]?.read(String(value ?? '').trim().slice(0, 120), a);
   return got || { error: Q[id]?.help || 'No lo he entendido. Escríbelo de otra forma.' };
+}
+
+// ---------- Datos que han quedado escritos en la nota ----------
+const NAMES = '\\p{Lu}[\\p{L}]+(?:(?:,\\s*|\\s+[ye]\\s+)\\p{Lu}[\\p{L}]+)*';
+const namesAfter = (re, t) => { const m = t.match(new RegExp(`(?<![\\p{L}])(?:${re})\\s+(${NAMES})`, 'u')); return m ? splitNames(m[1]) : undefined; };
+export function fromNote(sport, note, mode) {
+  const kind = kindOf(sport), raw = String(note || ''), t = plain(raw), out = {}, ps = pairs(raw);
+  if (kind !== 'padel' && kind !== 'football') return out;
+  if (kind === 'padel') {
+    if (mode === 'class' || (/\bclase/.test(t) && !ps.length)) { out.mode = 'class'; const w = namesAfter('[Cc]on', raw); if (w) out.teacher = w[0]; return out; }
+    if (ps.length && ps.length <= 5 && ps.every(p => Math.max(...p) >= 6 && Math.max(...p) <= 20)) out.sets = ps;
+  } else {
+    if (ps.length === 1) out.score = ps[0];
+    const g = t.match(/(\d{1,2}|un|dos|tres) gol(?:es)?\b/); if (g) out.goals = NUMS[g[1]] || +g[1];
+  }
+  const w = namesAfter('[Cc]on|[Pp]areja(?:\\s+(?:fue|era|de|con))?|[Cc]ompañer[oa](?:\\s+(?:fue|era))?', raw), v = namesAfter('[Cc]ontra', raw);
+  if (w) out.partners = w; if (v) out.rivals = v;
+  return out;
 }
 
 // ---------- Sin IA: «pádel 90 minutos 6-3 6-4 con Marta» ----------

@@ -169,18 +169,18 @@ export const TOOLS = [
   tool('log_weight', 'Registra su peso corporal de hoy cuando te lo diga.', {
     kg: { type: 'number', minimum: 25, maximum: 300 },
   }, ['kg']),
-  tool('log_activity', 'Registra otro deporte o actividad que ya ha hecho fuera de la calistenia: spinning, pádel, fútbol, HIIT, correr… Úsala siempre que te cuente que lo ha hecho, una vez por actividad, sin pedir permiso. Rellena todos los datos que cuente, sin inventar ninguno. Para corregir o completar una ya registrada, pasa su id, deporte y minutos, y solo los datos que cambian. No la uses para planes futuros ni para sus entrenos de calistenia.', {
+  tool('log_activity', 'Registra otro deporte o actividad que ya ha hecho fuera de la calistenia: spinning, pádel, fútbol, HIIT, correr… Úsala siempre que te cuente que lo ha hecho, una vez por actividad, sin pedir permiso. Pon cada dato que cuente en su campo (sets, score, partners, rivals, goals, teacher…), sin inventar ninguno: la ficha del diario solo dibuja los campos. Para corregir o completar una ya registrada, pasa su id, deporte y minutos, y solo los datos que cambian. No la uses para planes futuros ni para sus entrenos de calistenia.', {
     sport: { type: 'string', description: 'Nombre corto del deporte. Ej.: "Spinning", "Pádel"' },
     minutes: { type: 'integer', minimum: 1, maximum: 900, description: 'Duración en minutos' },
     level: { type: 'integer', minimum: 1, maximum: 3, description: 'Intensidad en su escala: 1 = suave, 2 = media, 3 = intensa. Omítelo si no lo dice ni se deduce de sus palabras.' },
     date: { type: 'string', description: 'Día en que lo hizo, AAAA-MM-DD. Si se omite, hoy.' },
-    note: { type: 'string', description: 'Opcional: sus sensaciones o anécdotas, con sus palabras. No repitas aquí lo que ya va en otro campo.' },
+    note: { type: 'string', description: 'Opcional: sus sensaciones o anécdotas, con sus palabras. Nunca pongas aquí el marcador, los nombres, los goles ni otros datos con campo propio: van en su campo o no salen en la ficha.' },
     reply: { type: 'string', description: 'Opcional: tu comentario al margen en su diario, una frase corta y con carácter, sobre algo concreto' },
     mode: { type: 'string', enum: ['match', 'class', 'casual', 'competition'], description: 'Pádel: match (partido, siempre amistoso) o class (clase). Fútbol: casual (pachanga) o competition (liga, torneo). Omítelo si no está claro.' },
     result: { type: 'string', enum: Object.keys(SP.RESULTS), description: 'Solo si no da el marcador: won ganado, lost perdido, drawn empatado' },
     sets: { type: 'array', items: { type: 'array', items: { type: 'integer' } }, description: 'Pádel: cada set como [juegos suyos, juegos rivales]. Ej.: [[6,3],[4,6],[6,4]]' },
     score: { type: 'array', items: { type: 'integer' }, description: 'Fútbol: [goles de su equipo, goles rivales]' },
-    partners: { type: 'array', items: { type: 'string' }, description: 'Con quién jugó. En pádel, su pareja' },
+    partners: { type: 'array', items: { type: 'string' }, description: 'Con quién jugó. En pádel, solo su pareja; los otros dos van en rivals' },
     rivals: { type: 'array', items: { type: 'string' }, description: 'Contra quién: nombres o equipo' },
     topic: { type: 'string', description: 'Clase de pádel: de qué iba, en pocas palabras. Ej.: "Bandeja"' },
     teacher: { type: 'string', description: 'Quién daba la clase' },

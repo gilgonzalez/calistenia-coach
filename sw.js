@@ -1,5 +1,5 @@
 // Service worker: offline + recordatorios en segundo plano
-const VERSION = 'cc-v30'; // súbelo al cambiar archivos
+const VERSION = 'cc-v31'; // súbelo al cambiar archivos
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/styles.css', './css/journal.css', './css/sports.css', './fonts/mynerve.woff2', './fonts/caveatbrush.woff2',
   './js/app.js', './js/coach.js', './js/data.js', './js/store.js', './js/pose.js', './js/trainer.js', './js/chat.js', './js/mascot.js', './js/memory.js', './js/program.js', './js/exinfo.js', './js/figure.js', './js/speech.js', './js/coaches.js', './js/mygym.js', './js/mygym-map.js', './js/mygym-config.js', './js/mygym-catalog.js', './js/photos.js', './js/photo-db.js', './js/neural-voice.js', './js/voice-worker.js', './js/brain.js', './js/routines.js', './js/technique.js', './js/activities.js', './js/challenges.js', './js/guided.js', './js/journal.js', './js/journal-view.js', './js/sports.js', './js/sports-view.js', './js/media.js',

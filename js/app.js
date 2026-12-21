@@ -1699,7 +1699,7 @@ function openBruno() {
   const ctx = screenCtx();
   const first = !S.chat?.length;
   m.talks = (m.talks || 0) + 1;
-  bz.open = true; bz.view = 'chat';
+  bz.open = true; bz.view = 'chat'; bz.pop = true;
   const n = S.profile.name;
   if (first) bzPush({ role: 'bruno', mood: 'proud', text: `¡Por fin nos vemos, ${n}! ${CO.coachOf(S).intro} Me quedaré escondido hasta que me llames con el silbato. Cuanto más me cuentes, mejor te conoceré: recuerdo todo lo que me dices y aprendo de cada entreno para ajustar tu plan.` });
   if (ctx.kind === 'set' || ctx.kind === 'rest') {
@@ -1732,7 +1732,8 @@ function openBruno() {
   renderBruno();
   const last = S.chat[S.chat.length - 1];
   T.say(last.text, voiceOn());
-  if (S.settings.llm && CH.llmInfo().state === 'idle') CH.loadLLM(S.settings.llm);
+  // Con Claude conectado la IA del móvil no hace falta: cargarla solo gasta memoria y batería
+  if (S.settings.llm && !BR.enabled(S) && CH.llmInfo().state === 'idle') CH.loadLLM(S.settings.llm);
 }
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 
@@ -1742,7 +1743,7 @@ function askBruno(text, draft = false) {
   if (ui.day) { ui.day = null; rerender(); }
   const m = M.mem(S);
   m.talks = (m.talks || 0) + 1;
-  bz.open = true; bz.view = 'chat';
+  bz.open = true; bz.view = 'chat'; bz.pop = true;
   renderBruno();
   if (draft) { const el = document.getElementById('chat-in'); if (el) { el.value = text; el.focus(); el.setSelectionRange(text.length, text.length); } return; }
   if (ui.chatBusy) return;
@@ -1774,6 +1775,11 @@ function brainSetup() {
     <label class="field">Modelo<select id="br-model">${BR.BRAIN_MODELS.map(m => `<option value="${m.id}" ${BR.modelOf(S) === m.id ? 'selected' : ''}>${m.label} · ${esc(m.desc)}</option>`).join('')}</select></label>
     <button class="btn primary small" data-a="br-save">Conectar</button>
     <p class="small muted" id="br-msg"></p></div>`;
+}
+
+function chatStatus() {
+  const s = BR.enabled(S) ? '' : CH.llmInfo().state;
+  return s === 'ready' ? '🟢 IA activa' : s === 'loading' ? '🟡 Cargando IA…' : '🧠 Lo recuerdo todo';
 }
 
 function llmCard() {
@@ -1878,6 +1884,8 @@ function renderBruno() {
   const root = document.getElementById('bz');
   document.body.classList.toggle('bz-open', bz.open);
   root.classList.toggle('open', bz.open);
+  root.classList.toggle('pop', !!bz.pop); // el coach solo salta al abrir, no cada vez que se repinta
+  bz.pop = false;
   updateFab();
   const sheet = document.getElementById('bz-sheet');
   if (!bz.open) { setTimeout(() => { if (!bz.open) sheet.innerHTML = ''; }, 350); return; }
@@ -1885,18 +1893,16 @@ function renderBruno() {
   const ctx = screenCtx();
   const msgs = S.chat || [];
   const lastB = [...msgs].reverse().find(m => m.role === 'bruno');
-  const info = CH.llmInfo();
-  const status = info.state === 'ready' ? '🟢 IA activa · recuerdo todo' : info.state === 'loading' ? '🟡 Cargando IA…' : '🧠 Recuerdo todo lo que me cuentas';
   sheet.innerHTML = `
     <div class="bz-grab"></div>
     <div class="bz-top">
       ${mascot(ui.chatBusy ? 'thinking' : lastB?.mood || 'happy', { size: 70, action: 'bruno-say-last', coach: CO.coachId(S), name: CH.coachName(S) })}
-      <div class="grow"><b>${CH.coachName(S)}</b><div class="small muted">${status}</div>
+      <div class="grow"><b>${CH.coachName(S)}</b><div class="small muted" id="bz-status">${chatStatus()}</div>
         <div class="bz-tabs"><button class="${bz.view === 'chat' ? 'on' : ''}" data-a="bz-view" data-v="chat">💬 Charla</button><button class="${bz.view === 'memory' ? 'on' : ''}" data-a="bz-view" data-v="memory">🧠 Lo que sé de ti</button></div></div>
       <div class="bz-btns"><button class="icon-btn" data-a="voice-toggle" title="Voz">${voiceOn() ? '🔊' : '🔇'}</button><button class="icon-btn" data-a="bz-close" aria-label="Cerrar">✕</button></div>
     </div>
     ${bz.view === 'memory' ? memoryView() : `
-    <div class="bz-scroll" id="chat-log">${llmCard()}<div class="chat-log">${msgs.map((m, i) => chatMsg(m, i)).join('')}</div></div>
+    <div class="bz-scroll" id="chat-log"><div id="llm-slot">${llmCard()}</div><div class="chat-log">${msgs.map((m, i) => chatMsg(m, i)).join('')}</div></div>
     <div class="chips sugg">${ctxChips(ctx).map(([l, k]) => `<button data-a="bz-ctx" data-k="${k}" data-v="${esc(l)}">${esc(l)}</button>`).join('')}</div>
     <form class="chat-bar" id="chat-form">
       ${SR ? `<button type="button" class="mic ${ui.rec ? 'rec' : ''}" data-a="mic" aria-label="Hablar">🎙️</button>` : ''}
@@ -2138,12 +2144,22 @@ function toggleMic() {
   renderBruno();
 }
 
-// Progreso de descarga de la IA sin re-renderizar todo
+// La carga de la IA solo toca su tarjeta y el estado: repintar el chat entero en cada paso lo hacía parpadear
+let llmWas = 'idle';
 CH.onLLM(info => {
+  const changed = info.state !== llmWas;
+  llmWas = info.state;
   const bar = document.getElementById('llm-bar'), txt = document.getElementById('llm-text');
-  if (info.state === 'loading' && bar) { bar.style.width = Math.round(info.progress * 100) + '%'; if (txt) txt.textContent = (info.text || '').slice(0, 110); return; }
+  if (info.state === 'loading' && bar) { bar.style.width = Math.round(info.progress * 100) + '%'; if (txt) txt.textContent = (info.text || '').slice(0, 110); }
+  if (!changed) return;
   if (info.state === 'ready' && !S.settings.llmReady) { S.settings.llmReady = true; persist(); toast(`🧠 ${CH.coachName(S)} ya tiene su cerebro IA.`); }
-  if (bz.open) renderBruno();
+  const slot = document.getElementById('llm-slot'), log = document.getElementById('chat-log'), status = document.getElementById('bz-status');
+  if (status) status.textContent = chatStatus();
+  if (slot) {
+    const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    slot.innerHTML = llmCard();
+    if (end) scrollChat();
+  }
   if (location.hash.startsWith('#/profile')) rerender();
 });
 
@@ -2881,6 +2897,7 @@ const actions = {
     toast(esc(r.did));
   },
   'medals-of': el => { history.replaceState(null, '', `#/medals${el.dataset.v ? `/${el.dataset.v}` : ''}`); rerender(); },
+  'app-update': () => { JV.leave(); persist(); location.reload(); },
   'act-edit': el => editAct(el.dataset.id),
   'sp-ans': el => answerAct(el.dataset.id, el.dataset.q, el.dataset.v),
   'sp-skip': el => answerAct(el.dataset.id, el.dataset.q, null, { all: !!el.dataset.all }),
@@ -3386,6 +3403,7 @@ window.addEventListener('keydown', e => {
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (location.hash.startsWith('#/run')) { keepAwake(true); rerender(); } else if (/^#\/(home)?$/.test(location.hash) || !location.hash) rerender(); } });
 if (S.profile) {
+  if (AC.recover(S)) persist();
   const fresh = C.checkAchievements(S);
   if (fresh.length) { S.xp += fresh.length * 50; persist(); }
 }
@@ -3394,6 +3412,18 @@ render();
 T.onVoices(() => { if (location.hash.startsWith('#/profile')) rerender(); });
 
 if ('serviceWorker' in navigator) {
+  // Versión nueva con la app abierta: esta página sigue con el código anterior hasta recargar
+  let first = !navigator.serviceWorker.controller, stale = false;
+  const offer = () => toast('<div class="grow">Hay una versión nueva</div><button class="btn primary small" data-a="app-update">Actualizar</button>');
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (first) { first = false; return; } // recién instalada
+    stale = true;
+    offer();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (stale) offer(); else navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => {});
+  });
   navigator.serviceWorker.register('./sw.js').catch(err => console.warn('SW', err));
 }
 // Voz natural: el audio web solo suena tras un toque; comprobar qué voces hay y precargar la del entrenador

@@ -27,7 +27,7 @@ function padel(a) {
   const w = (a.sets || []).map(([x, y]) => x - y), nums = i => (a.sets || []).map((s, n) => `<b class="${(i ? -w[n] : w[n]) > 0 ? 'w' : ''}">${s[i]}</b>`).join('');
   return `<div class="sp tape">${top(a.sport, a.mode ? 'Partido amistoso' : '', a)}
     <div class="sp-court ${!a.sets ? 'bare' : a.sets.length > 3 ? 'many' : ''}"><svg viewBox="0 0 300 142" preserveAspectRatio="none" aria-hidden="true"><path d="${a.sets ? 'M0 9H300M0 133H300M136 9V133' : 'M0 20H300M0 122H300M150 20V122'}"/><path class="net" d="M0 71H300"/></svg>
-    <div class="side"><p>${a.rivals ? lines(a.rivals.slice(0, 2)) : a.sets ? '<span>Rivales</span>' : ''}</p><div>${nums(1)}</div></div><div class="side"><p>${lines(['Tú', ...(a.partners || []).slice(0, 1)])}</p><div>${nums(0)}</div></div></div>${data(a)}</div>`;
+    <div class="side"><p>${a.rivals ? lines(a.rivals.slice(0, 2)) : a.sets ? '<span>Rivales</span>' : ''}</p><div>${nums(1)}</div></div><div class="side"><p>${lines(['Tú', ...(a.partners || []).slice(0, 2)])}</p><div>${nums(0)}</div></div></div>${data(a)}</div>`;
 }
 function football(a) {
   const goals = a.goals ? cell(`<span class="sp-balls">${a.goals <= 2 ? ball.repeat(a.goals) : `${ball}${a.goals}`}</span>`, a.goals === 1 ? 'gol' : 'goles') : '';
