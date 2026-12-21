@@ -1,0 +1,66 @@
+/* Fichas de deporte (js/sports-view.js): se ven igual en el diario y en el chat */
+.sp-box { position: relative; --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+.jn-leaf .sp-box { margin: 0 -4px 22px -6px; }
+.sp-edit { position: absolute; inset: 0; width: 100%; border: 0; background: none; cursor: pointer; z-index: 3; }
+.sp { position: relative; background: #fff; color: #1b2347; font: 500 13px/18px var(--ui); }
+.jn-leaf .sp { box-shadow: 0 1px 2px #1b234750, 0 7px 16px -6px #1b234770; transform: rotate(-.7deg); } .jn-leaf .sp-box:nth-of-type(even) .sp { transform: rotate(.6deg); }
+.jn-leaf .sp.tape::before { content: ""; position: absolute; width: 62px; height: 18px; background: #efe3b2d9; top: -9px; left: calc(50% - 31px); transform: rotate(-2deg); z-index: 2; clip-path: polygon(0 0, 4% 20%, 0 40%, 4% 60%, 0 80%, 4% 100%, 96% 100%, 100% 80%, 96% 60%, 100% 40%, 96% 20%, 100% 0); }
+.sp h4 { margin: 0; font: 800 17px/22px var(--ui); letter-spacing: 0; overflow-wrap: anywhere; } .sp small { font: 500 13px/18px var(--ui); display: block; overflow-wrap: anywhere; }
+.sp p { margin: 0; top: 0; } .sp b { font-weight: 800; }
+.sp-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 13px 13px 9px; } .sp-top .ic { font: 34px/40px var(--ui); }
+.sp-res { flex: none; font: 800 13px/24px var(--ui); padding: 0 9px; border-radius: 4px; background: #5b6478; color: #fff; } .sp-res.won { background: #1d7a4c; }
+.sp-data { display: flex; justify-content: space-between; gap: 8px; padding: 10px 13px 12px; } .sp.plain .sp-data { padding-top: 0; }
+.sp-data div { font: 500 12.5px/16px var(--ui); color: #4a5474; } .sp-data b { display: block; font: 800 19px/23px var(--ui); color: #1b2347; white-space: nowrap; }
+.sp-dots { display: inline-flex; gap: 4px; height: 23px; align-items: center; vertical-align: top; } .sp-dots i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; } .sp-dots i.on { background: currentColor; }
+.sp-foot { padding: 0 13px 12px; font: 500 13.5px/19px var(--ui) !important; }
+
+/* Pádel: la pista es el marcador */
+.sp-court { position: relative; margin: 0 7px; height: 142px; background: #2467b0; color: #fff; overflow: hidden; }
+.sp-court svg, .sp-pitch svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #ffffff70; stroke-width: 2; } .sp-court .net { stroke: #fff; stroke-width: 3; }
+.sp-court .side { position: relative; height: 71px; padding: 0 10px 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sp-court .side p { min-width: 0; flex: 1 1 0; max-width: 42%; font: 700 14.5px/18px var(--ui); } .sp-court .side p span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-court .side div { display: flex; gap: 4px; } .sp-court .side b { min-width: 36px; text-align: center; font: 800 32px/40px var(--ui); font-variant-numeric: tabular-nums; opacity: .62; } .sp-court .side b.w { opacity: 1; }
+.sp-court.bare { height: 92px; } .sp-court.bare .side { height: 46px; } .sp-court.bare .side p { max-width: 45%; } .sp-court.bare .side p span { display: inline; } .sp-court.bare .side p span + span::before { content: " y "; }
+.sp-court.many .side b { min-width: 25px; font-size: 22px; }
+/* Clase: la pizarra */
+.sp.board { background: #21463c; color: #f4f7ef; padding: 14px 126px 14px 16px; min-height: 104px; box-sizing: border-box; border: 5px solid #b98b56; border-radius: 3px; }
+.sp.board h4 { font: 400 27px/29px "Caveat Brush", cursive; margin: 3px 0; } .sp.board svg { position: absolute; right: 10px; top: 16px; width: 108px; fill: none; stroke: #f4f7efa6; stroke-width: 1.8; stroke-linecap: round; } .sp.board .go { stroke: #ffd968; stroke-width: 2.6; } .sp-chalk { height: 23px; }
+/* Fútbol de competición, impreso */
+.sp-pitch { position: relative; margin: 0 7px; height: 142px; background: repeating-linear-gradient(90deg, #2e8b4a 0 35px, #297f43 35px 70px); color: #fff; display: grid; grid-template-columns: 1fr 104px 1fr; align-items: center; text-align: center; }
+.sp-pitch svg { stroke: #ffffff85; } .sp-pitch ellipse { fill: #297f43; } .sp-pitch > * { position: relative; } .sp-pitch > svg { position: absolute; }
+.sp-pitch > span { font: 700 14px/18px var(--ui); padding: 0 8px; overflow-wrap: anywhere; } .sp-pitch > b { font: 800 36px/1 var(--ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-balls { display: flex; gap: 4px; height: 23px; align-items: center; } .sp-balls svg { width: 19px; height: 19px; }
+/* Pachanga, a boli */
+.sp.sketch { color: #20357f; font: 17px/22px Mynerve, cursive; } .jn-leaf .sp.sketch { background: none; box-shadow: none; transform: none; }
+.sp.sketch svg { display: block; width: 100%; height: 132px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; } .sp.sketch .go { stroke: #c42b3d; stroke-width: 2; }
+.sp.sketch .n { position: absolute; top: 0; left: 0; right: 0; height: 132px; display: grid; grid-template-columns: 1fr 1fr; justify-items: center; padding: 0 34px; } .sp.sketch .n b { font: 400 46px/132px Mynerve, cursive; }
+.sp.sketch p { padding: 0 3px; position: relative; top: 3px; overflow-wrap: anywhere; }
+/* Spinning: la entrada */
+.sp.ticket { display: flex; background: none; box-shadow: none; } .jn-leaf .sp.ticket { box-shadow: none; filter: drop-shadow(0 1px 1px #1b234750) drop-shadow(0 6px 8px #1b234738); }
+.ticket > div { background: #7b2560; color: #fff; }
+.ticket .m { flex: 1; min-width: 0; padding: 13px 12px 13px 15px; border-radius: 9px 0 0 9px; min-height: 132px; box-sizing: border-box; -webkit-mask: radial-gradient(circle 8px at 100% 0, #0000 98%, #000) top/100% 51% no-repeat, radial-gradient(circle 8px at 100% 100%, #0000 98%, #000) bottom/100% 51% no-repeat; mask: radial-gradient(circle 8px at 100% 0, #0000 98%, #000) top/100% 51% no-repeat, radial-gradient(circle 8px at 100% 100%, #0000 98%, #000) bottom/100% 51% no-repeat; }
+.ticket .s { width: 82px; flex: none; box-sizing: border-box; border-left: 2px dashed #ffffff80; padding: 13px 6px; text-align: center; border-radius: 0 9px 9px 0; display: flex; flex-direction: column; justify-content: space-evenly; gap: 5px; font: 500 12.5px/15px var(--ui); -webkit-mask: radial-gradient(circle 8px at 0 0, #0000 98%, #000) top/100% 51% no-repeat, radial-gradient(circle 8px at 0 100%, #0000 98%, #000) bottom/100% 51% no-repeat; mask: radial-gradient(circle 8px at 0 0, #0000 98%, #000) top/100% 51% no-repeat, radial-gradient(circle 8px at 0 100%, #0000 98%, #000) bottom/100% 51% no-repeat; }
+.ticket h4 { font: 800 24px/28px var(--ui); margin: 3px 0 2px; } .ticket .s b { display: block; font: 800 21px/23px var(--ui); } .ticket .lv { margin-top: 6px; } .ticket .lv .sp-dots { height: 18px; margin-left: 4px; } .ticket .lv .sp-dots i { width: 10px; height: 10px; }
+.sp-stars { color: #ffd24d; font: 22px/26px var(--ui); letter-spacing: 2px; margin-top: 7px; } .sp-stars i { opacity: .35; font-style: normal; }
+/* HIIT: intervalos */
+.sp-bars { height: 84px; display: flex; align-items: flex-end; gap: 1px; margin: 0 13px; border-bottom: 2px solid #1b2347; } .sp-bars i { background: #f0562b; height: 88%; } .sp-bars i.r { height: 24%; background: #6fb39c; }
+
+/* En el chat */
+.bubble .sp-box { margin: 10px 0 0; border-radius: 10px; overflow: hidden; } .bubble .sp.sketch { padding: 10px 12px 12px; background: #fbfcfe; } .bubble .sp.sketch .n { top: 10px; }
+.sp-ask { margin-top: 14px; } .sp-ask > p { margin: 0; font-weight: 600; }
+.sp-ask .quick:empty { display: none; } .sp-ask .quick button { min-height: 44px; min-width: 44px; padding: 7px 14px; }
+.sp-ask form { display: flex; gap: 8px; margin-top: 10px; } .sp-ask input { flex: 1; min-width: 0; padding: 10px 12px; font-size: 16px; } .sp-ask form .btn { margin: 0 !important; }
+.sp-rate { display: flex; justify-content: space-between; } .sp-rate button { border: 0; background: none; color: transparent; -webkit-text-stroke: 1.6px var(--gold); font-size: 34px; line-height: 1; min-width: 44px; height: 52px; cursor: pointer; }
+.sp-rate button:has(~ button:hover), .sp-rate button:hover, .sp-rate button:active { color: var(--gold); }
+.sp-skip { display: flex; gap: 6px; margin: 4px 0 0 -8px; } .sp-skip button { border: 0; background: none; color: var(--muted); padding: 0 8px; min-height: 44px; font-size: 14px; cursor: pointer; }
+
+/* Formulario */
+.sp-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; } .sp-form label { font-size: 13px; color: var(--muted); min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; }
+.sp-form input, .sp-form select, .sp-form textarea { width: 100%; box-sizing: border-box; margin-top: 5px; font-size: 16px; min-height: 46px; } .sp-form textarea { background: var(--bg2); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 16px; } .sp-form .wide { grid-column: 1 / -1; } .sp-del { color: var(--bad) !important; }
+
+/* Mes */
+.jn-sports { list-style: none; margin: 0; padding: 0; } .jn-sports li { display: grid; grid-template-columns: 32px 1fr auto; column-gap: 4px; margin-bottom: 22px; position: relative; top: 3px; }
+.jn-sports i { font: 20px/22px -apple-system, "Segoe UI", sans-serif; } .jn-sports b { font-size: 19px; } .jn-sports b + b { font-size: 17px; text-align: right; } .jn-sports span { grid-column: 2 / -1; font-size: 15.5px; }
+
+/* Historial: tocar un deporte abre su ficha */
+.act-open { border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 0; display: flex; gap: 12px; align-items: center; min-width: 0; cursor: pointer; } .act-open .grow > * { display: block; }

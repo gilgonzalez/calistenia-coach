@@ -5,6 +5,7 @@ import { STAGES } from './program.js';
 import * as C from './coach.js';
 import * as CL from './challenges.js';
 import * as AC from './activities.js';
+import * as SP from './sports.js';
 
 const { dayKey, daysBetween, uid } = C;
 export const KINDS = ['anecdote', 'sleep', 'pain', 'mood', 'other'];
@@ -149,6 +150,8 @@ export function highlights(st) {
   if (total > 1) Object.keys(perfectDays).sort().filter(k => perfectDays[k].length === total).forEach((k, i) => {
     if (isRound(i + 1)) moment(k, { kind: 'challenge', icon: '🎯', title: 'Pleno', text: i ? `Todos los retos en un día, y ya van ${i + 1}` : 'Todos los retos cumplidos el mismo día', rank: 1 });
   });
+
+  for (const { day, ...m } of SP.moments(AC.all(st))) moment(day, m);
 
   const ws = C.training(st).map(w => dayKey(w.date)).sort();
   ws.forEach((k, i) => {

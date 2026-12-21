@@ -1,0 +1,92 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Boceto: deportes en el diario</title>
+<link rel="stylesheet" href="../../../css/styles.css"><link rel="stylesheet" href="../../../css/journal.css">
+<style>
+:root{--ui:-apple-system,"Segoe UI",Roboto,sans-serif}
+html,body{background:#3a3f4a!important;overflow:auto!important;height:auto!important}
+body{display:flex!important;flex-wrap:wrap;gap:28px;justify-content:center;padding:28px 16px!important;max-width:none!important;margin:0!important}
+figure{margin:0;width:360px} figcaption{color:#fff;font:600 16px/1.4 "Segoe UI",sans-serif;padding:0 4px 10px}
+.phone{position:relative;width:360px;height:700px;background:#0e0f12;border-radius:20px;overflow:hidden}
+.phone .jn{position:absolute;inset:0} .jn-leaf{overflow:hidden!important}
+
+/* ---- Recuerdos de deporte: cada uno es un papel distinto pegado en la página ---- */
+.sp{position:relative;margin:0 -4px var(--l) -6px;background:#fff;box-shadow:0 1px 2px #1b234750,0 7px 16px -6px #1b234770;font-family:var(--ui);color:#1b2347;transform:rotate(-.7deg)}
+.sp.b{transform:rotate(.6deg)}
+.sp.tape::before{content:"";position:absolute;width:62px;height:18px;background:#efe3b2d9;top:-9px;left:calc(50% - 31px);transform:rotate(-2deg);z-index:2;clip-path:polygon(0 0,4% 20%,0 40%,4% 60%,0 80%,4% 100%,96% 100%,100% 80%,96% 60%,100% 40%,96% 20%,100% 0)}
+.sp h4{margin:0;font:800 17px/22px var(--ui);letter-spacing:0} .sp small{font:500 13px/18px var(--ui);display:block}
+.sp-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:13px 13px 9px}
+.sp-win{flex:none;font:800 13px/24px var(--ui);padding:0 9px;border-radius:4px;background:#1d7a4c;color:#fff}.sp-win.no{background:#5b6478}
+.sp-data{display:flex;justify-content:space-between;gap:10px;padding:10px 13px 12px}.sp-data div{font:500 12.5px/16px var(--ui);color:#4a5474}.sp-data b{display:block;white-space:nowrap;font:800 19px/23px var(--ui);color:#1b2347}
+.dots{display:flex;gap:4px;height:23px;align-items:center}.dots i{width:12px;height:12px;border-radius:50%;border:2px solid #1b2347}.dots i.on{background:#1b2347}
+.sp-say{margin-top:0!important}
+
+/* Pádel: la pista es el marcador */
+.court{position:relative;margin:0 7px;height:142px;background:#2467b0;color:#fff;overflow:hidden}
+.court svg{position:absolute;inset:0;width:100%;height:100%}
+.side{position:absolute;left:14px;right:12px;height:71px;display:flex;align-items:center;justify-content:space-between}.side.t{top:0;opacity:.82}.side.u{bottom:0}
+.side span{font:700 14.5px/18px var(--ui)}.side div{display:flex;gap:4px}
+.side b{width:36px;text-align:center;font:800 32px/40px var(--ui);font-variant-numeric:tabular-nums;opacity:.6}.side b.w{opacity:1}
+
+/* Fútbol de competición: cromo impreso */
+.pitch{position:relative;margin:0 7px;height:142px;background:repeating-linear-gradient(90deg,#2e8b4a 0 35px,#297f43 35px 70px);color:#fff}
+.pitch svg{position:absolute;inset:0;width:100%;height:100%}
+.score{position:absolute;inset:0;display:grid;grid-template-columns:1fr 104px 1fr;align-items:center;text-align:center}
+.score span{font:700 14.5px/18px var(--ui);padding:0 26px 0 10px}.score span:last-child{padding:0 10px 0 26px}
+.score b{font:800 40px/1 var(--ui);font-variant-numeric:tabular-nums;white-space:nowrap}
+.balls{display:flex;gap:4px;height:23px;align-items:center}.balls svg{width:19px;height:19px}
+
+/* Pachanga: la misma pista, pero a boli */
+.pz{position:relative;margin:0 0 var(--l) -4px;color:var(--ink)}
+.pz svg.f{display:block;width:100%;height:132px;fill:none;stroke:var(--ink);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.pz .n{position:absolute;top:0;left:0;right:0;height:132px;display:grid;grid-template-columns:1fr 1fr;place-items:center;font-size:46px;line-height:132px;padding:0 34px}
+.pz p{margin:0}
+
+/* Spinning: la entrada de la clase */
+.tk{display:flex;background:none;box-shadow:none;filter:drop-shadow(0 1px 1px #1b234750) drop-shadow(0 6px 8px #1b234738)}
+.tk>div{background:#7b2560;color:#fff}
+.tk .m{flex:1;min-width:0;padding:13px 12px 13px 15px;border-radius:9px 0 0 9px;-webkit-mask:radial-gradient(circle 8px at 100% 0,#0000 98%,#000) top/100% 51% no-repeat,radial-gradient(circle 8px at 100% 100%,#0000 98%,#000) bottom/100% 51% no-repeat}
+.tk .s{width:82px;flex:none;border-left:2px dashed #ffffff80;padding:14px 6px;text-align:center;border-radius:0 9px 9px 0;display:flex;flex-direction:column;justify-content:space-between;-webkit-mask:radial-gradient(circle 8px at 0 0,#0000 98%,#000) top/100% 51% no-repeat,radial-gradient(circle 8px at 0 100%,#0000 98%,#000) bottom/100% 51% no-repeat}
+.tk h4{font:800 25px/28px var(--ui);margin:3px 0 2px}.tk .st{color:#ffd24d;font:22px/26px var(--ui);letter-spacing:2px;margin-top:9px}.tk .st i{opacity:.35;font-style:normal}
+.tk .s b{display:block;font:800 22px/24px var(--ui)}.tk .s small{line-height:15px}
+
+/* HIIT: los intervalos, con rotulador */
+.ht{height:92px;display:flex;align-items:flex-end;gap:1px;margin:0 13px;border-bottom:2px solid #1b2347}
+.ht i{background:#f0562b;flex:2;height:86%}.ht i:nth-child(even){flex:1;height:24%;background:#8fc7b4}
+
+/* Tarjeta del chat */
+.chat{padding:16px 12px;display:flex;flex-direction:column;gap:12px;font:15px/1.4 "Segoe UI",sans-serif;color:#f2f3f5}
+.me{align-self:flex-end;background:#ff7a1a;color:#1a0d02;border-radius:18px 18px 6px 18px;padding:10px 14px;max-width:86%;font-weight:500}
+.br{background:#1c1f26;border:1px solid #2a2e37;border-radius:18px 18px 18px 6px;padding:12px;width:94%}
+.br p{margin:0 0 10px}.fx{background:#fbfcfe;color:#1b2347;border-radius:10px;overflow:hidden;padding-bottom:4px}.fx .sp{transform:none;box-shadow:none;margin:0}
+.ask{display:flex;gap:6px;flex-wrap:wrap}.ask b{border:1.5px solid #ffb36b;color:#ffb36b;border-radius:99px;padding:9px 13px;font-weight:600;font-size:14px}
+.big5{display:flex;justify-content:space-between;font-size:33px;line-height:44px;color:#ffcf3d;padding:0 8px}
+.lnk{display:flex;gap:18px;margin-top:9px;color:#ffb36b;font-weight:600;font-size:14px}
+.tot{list-style:none;margin:0;padding:0}.tot li{display:grid;grid-template-columns:34px 1fr auto;min-height:44px;margin-bottom:22px;position:relative;top:3px}.tot i{font:21px/22px var(--ui)}.tot span{font-size:15.5px;grid-column:2/-1}.tot b{font-size:19px}
+</style>
+<body>
+<script>
+const dots=n=>`<div class="dots">${[1,2,3].map(i=>`<i class="${i<=n?'on':''}"></i>`).join('')}</div>`;
+const data=(...a)=>`<div class="sp-data">${a.map(([v,t])=>`<div>${v[0]==='<'?v:`<b>${v}</b>`}${t}</div>`).join('')}</div>`;
+const ball=`<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.6" fill="#fff" stroke="#1b2347" stroke-width="1.6"/><path d="M10 6l3.6 2.7-1.4 4.2H7.8L6.4 8.7z" fill="#1b2347"/><path d="M10 6V1.6M13.6 8.7l4.2-1.4M12.2 12.9l2.6 3.6M7.8 12.9l-2.6 3.6M6.4 8.7L2.2 7.3" stroke="#1b2347" stroke-width="1.3"/></svg>`;
+const padelD=[["90 min","duración"],[dots(3),"intensidad"]],padel=(...x)=>`<div class="sp tape"><div class="sp-top"><div><h4>Pádel</h4><small>Partido de liga, con Marta</small></div><span class="sp-win">Ganado</span></div>
+<div class="court"><svg viewBox="0 0 300 142" preserveAspectRatio="none" fill="none" stroke="#ffffff70" stroke-width="2"><path d="M0 9H300M0 133H300M136 9V133"/><path d="M0 71H300" stroke="#fff" stroke-width="3"/></svg>
+<div class="side t"><span>Luis<br>y Dani</span><div><b>3</b><b class="w">6</b><b>4</b></div></div><div class="side u"><span>Tú<br>y Marta</span><div><b class="w">6</b><b>4</b><b class="w">6</b></div></div></div>
+${data(...padelD,...x)}</div>`;
+const liga=`<div class="sp b tape"><div class="sp-top"><div><h4>Fútbol 7</h4><small>Liga, jornada 9</small></div><span class="sp-win">Ganado</span></div>
+<div class="pitch"><svg viewBox="0 0 300 142" preserveAspectRatio="none" fill="none" stroke="#ffffff85" stroke-width="2"><path d="M150 0V142M0 36H26V106H0M300 36H274V106H300"/><ellipse cx="150" cy="71" rx="50" ry="50" fill="#297f43"/></svg>
+<div class="score"><span>Los nuestros</span><b>4 – 2</b><span>Atlético Barrio</span></div></div>
+${data([`<div class="balls">${ball}${ball}</div>`,'2 goles'],['1','asistencia'],['60 min','duración'],[dots(3),'intensidad'])}</div>`;
+const pach=`<div class="pz"><svg class="f" viewBox="0 0 304 132"><path d="M5 7C90 3 210 6 299 5c2 40-1 84 0 121C200 130 95 126 6 128 3 88 7 46 5 7M152 6c2 40-1 82 0 121M6 40c10-1 18 0 25 1 0 17 1 34-1 51-8 1-16 0-24 1M298 41c-9-1-17 0-25 0-1 17 1 34 0 51 8 2 17 0 25 1"/><path d="M152 40c17-1 28 11 28 26s-12 27-28 27-28-12-28-27 11-27 30-25"/></svg><div class="n"><span>7</span><span>5</span></div>
+<p>Pachanga con los del curro, 75 min</p><p>3 goles, intensidad 2 de 3</p></div>`;
+const spin=(n,cl,pr)=>`<div class="sp tk"><div class="m"><small>Spinning</small><h4>${cl}</h4><small>con ${pr}</small><div class="st">${'★'.repeat(n)}<i>${'★'.repeat(5-n)}</i></div></div><div class="s"><div><b>50</b><small>minutos</small></div><div style="margin:5px 0"><b style="font-size:18px">24 km</b></div><div><b>148</b><small>pulso medio</small></div></div></div>`;
+const hiit=`<div class="sp tape"><div class="sp-top"><div><h4>HIIT</h4><small>24 rondas de 40 s fuerte y 20 s suave</small></div></div><div class="ht">${'<i></i>'.repeat(48)}</div>${data(['24 min','duración'],[dots(3),'intensidad'],['178','pulso máximo'])}</div>`;
+const say=t=>`<p class="sp-say">${t}</p>`;
+const bruno=t=>`<div class="jn-coach"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#39404f"/><path d="M4 12q12-6 24 0v4q-12-5-24 0z" fill="#ff7a1a"/><circle cx="11" cy="19" r="2" fill="#fff"/><circle cx="21" cy="19" r="2" fill="#fff"/></svg><p>${t}</p></div>`;
+const page=(cap,h,d,body,tab=0)=>`<figure><figcaption>${cap}</figcaption><div class="phone"><main class="jn"><div class="jn-tabs">${['Días','Mes','Antes y ahora'].map((t,i)=>`<button aria-selected="${i===tab}">${t}</button>`).join('')}</div><div class="jn-book"><div class="jn-pages"><div class="jn-leaf"><h2>${h}</h2><p class="jn-date">${d}</p>${body}</div></div></div></main></div></figure>`;
+document.body.innerHTML=
+`<figure><figcaption>1. Se lo cuentas a Bruno</figcaption><div class="phone chat"><div class="me">Hoy pádel de liga con Marta contra Luis y Dani, hora y media, 6-3 4-6 6-4. Muy intenso</div><div class="br"><p>¡Victoria en tres sets! Así queda en tu diario:</p><div class="fx">${padel().replace(" tape","")}</div><div class="lnk"><span>Corregir</span><span>Ver la página</span></div></div></div></figure>
+<figure><figcaption>2. Y él pregunta lo que importa</figcaption><div class="phone chat"><div class="me">He hecho spinning, 50 minutos</div><div class="br"><p>Apuntado. ¿Cuánto te ha gustado la clase?</p><div class="big5"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div></div><div class="me">★★★★★</div><div class="br"><p>De las que hay que repetir. ¿Quién la daba?</p><div class="ask"><b>Javi</b><b>Laura</b><b>Otra persona</b><b>Saltar</b></div></div><div class="me">Javi</div><div class="br"><p>¿Y cómo se llamaba la sesión?</p><div class="ask"><b>Rock & Ride</b><b>Escribirla</b><b>Saltar</b></div></div></div></figure>`
++page('3. Pádel: la pista es el marcador','Jueves 17','de diciembre de 2026',padel(["141","pulso medio"])+say('Remontada en el tercero. Marta estuvo enorme en la red.')+bruno('Tres seguidos ganados con Marta. No la sueltes.'))
++page('4. Spinning: la entrada de la clase','Martes 15','de diciembre de 2026',spin(5,'Rock & Ride','Javi')+say('La mejor clase del mes. Acabé cantando.')+hiit+say('Burpees, sentadillas con salto y escaladores.'))
++page('5. Fútbol: liga impresa, pachanga a boli','Sábado 19','de diciembre de 2026',liga+pach+say('Doblete por la mañana y pachanga por la tarde.'))
++page('6. Tu mes por deportes','Tus deportes','diciembre de 2026',`<ul class="tot"><li><i>🎾</i><b>Pádel</b><b>5 partidos</b><span>4 ganados, 3 seguidos con Marta</span></li><li><i>⚽</i><b>Fútbol</b><b>4 partidos</b><span>7 goles y 3 asistencias</span></li><li><i>🚴</i><b>Spinning</b><b>6 clases</b><span>La mejor, Rock & Ride con Javi, 5 estrellas</span></li><li><i>🔥</i><b>HIIT</b><b>2 sesiones</b><span>46 minutos</span></li></ul><h3>Clases que repetir</h3>`+spin(5,'Rock & Ride','Javi'),1);
+</script></body></html>

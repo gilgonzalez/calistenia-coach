@@ -22,6 +22,8 @@ import * as NV from './neural-voice.js';
 import * as BR from './brain.js';
 import * as RT from './routines.js';
 import * as AC from './activities.js';
+import * as SPT from './sports.js';
+import * as SV from './sports-view.js';
 import * as CL from './challenges.js';
 import * as TQ from './technique.js';
 import * as J from './journal.js';
@@ -391,7 +393,7 @@ function routinesSection() {
 
 const routineList = items => `<ul class="rt-list">${items.map(x => { const f = EXINFO[x.id]; return `<li><span class="rt-fig">${f ? figureSVG(f.pose, { size: 46 }) : x.icon || '💪'}</span><span class="grow">${esc(x.name)}</span><b>${esc(x.dose)}</b></li>`; }).join('')}</ul>`;
 
-const activityItem = a => `<div class="list-item"><span>${AC.icon(a.sport)}</span><div class="grow"><b>${esc(a.sport)}</b><div class="muted small">${fmtDate(a.date)} · ${a.minutes} min${a.level ? ` · nivel ${a.level} (${AC.LEVELS[a.level]})` : ''}${a.note ? ` · ${esc(a.note)}` : ''}</div></div><button class="mem-x" data-a="act-del" data-id="${a.id}" aria-label="Borrar ${esc(a.sport)}">✕</button></div>`;
+const activityItem = a => `<div class="list-item"><button class="act-open grow" data-a="act-edit" data-id="${a.id}" aria-label="Corregir ${esc(a.sport)}"><span>${AC.icon(a.sport)}</span><span class="grow"><b>${esc(a.sport)}</b><span class="muted small">${fmtDate(a.date)} · ${a.minutes} min${a.level ? ` · nivel ${a.level} (${AC.LEVELS[a.level]})` : ''}${SPT.summary(a) ? `<br>${esc(SPT.summary(a))}` : ''}${a.note ? `<br>${esc(a.note)}` : ''}</span></span></button><button class="mem-x" data-a="act-del" data-id="${a.id}" aria-label="Borrar ${esc(a.sport)}">✕</button></div>`;
 
 function daySheet() {
   if (!ui.day) return '';
@@ -1792,12 +1794,54 @@ function llmCard() {
   </details>`;
 }
 
+// Ficha del deporte apuntado y, en el último mensaje que la enseña, la siguiente pregunta
+function actBlock(id, i) {
+  const a = AC.all(S).find(x => x.id === id);
+  if (!a) return '<div class="learned">Ya no está en tu diario.</div>';
+  const last = !S.chat.slice(i + 1).some(m => m.acts?.includes(id));
+  return `${SV.card(a, `data-a="act-edit" data-id="${esc(id)}"`)}${last ? SV.askBlock(a, AC.all(S), ui.actErr?.id === id ? ui.actErr.text : '') : ''}
+    <button class="btn ghost small" data-a="bz-go" data-r="journal/${C.dayKey(a.date)}">📔 Ver la página</button>`;
+}
+// Todo cambio en una ficha: si venía de un mensaje que se puede deshacer, se deshace junto con él
+function changeAct(fn) {
+  const linked = !!ui.undo && ui.undo.after === RT.planSnapshot(S), r = fn();
+  if (r.error) return r;
+  if (linked) ui.undo.after = RT.planSnapshot(S);
+  refreshUnder();
+  if (bz.open) renderBruno();
+  return r;
+}
+function answerAct(id, q, v, o) {
+  const r = changeAct(() => AC.reply(S, id, q, v, o));
+  ui.actErr = r.error ? { id, text: r.out } : null;
+  if (r.error) renderBruno();
+  // El foco pasa a la siguiente pregunta (sin abrir el teclado)
+  document.querySelector(`.sp-ask [data-a][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+}
+function editAct(id) {
+  const a = AC.all(S).find(x => x.id === id);
+  if (!a) return;
+  SV.openEditor(a, {
+    save: v => { const r = changeAct(() => AC.log(S, { ...v, id }, { whole: true })); if (!r.error) toast(r.changed ? '✅ Ficha corregida' : esc(r.out)); return r; },
+    del: () => { ui.actErr = null; if (location.hash.startsWith('#/journal') || bz.open) { const before = RT.planSnapshot(S), r = AC.remove(S, id); refreshUnder(); if (bz.open) renderBruno(); ui.undo = { before, after: RT.planSnapshot(S), t: null }; toast(`<div class="grow">${esc(r.did)}</div><button class="btn ghost small" data-a="plan-undo">Deshacer</button>`); } else changePlan(() => AC.remove(S, id)); },
+  });
+}
+// Deporte contado sin IA («pádel 90 minutos 6-4 6-3»)
+function logSport(p, reply) {
+  const before = RT.planSnapshot(S), r = AC.log(S, p);
+  if (!r.changed) return { text: r.error ? r.out : 'Eso ya lo tenía apuntado.', mood: 'thinking' };
+  refreshUnder();
+  ui.undo = { before, after: RT.planSnapshot(S), t: reply.t };
+  return { text: pick(['Apuntado. Así queda en tu diario.', 'Hecho, ya está en tu diario.']), mood: 'proud', acts: [r.act] };
+}
+
 function chatMsg(m, i) {
   if (m.role === 'user') return `<div class="msg me"><div class="bubble-me">${esc(m.text)}</div></div>`;
   return `<div class="msg bruno"><div class="bubble" ${m.pending ? 'id="msg-pending"' : ''}>
     ${m.pending && !m.text ? '<span class="typing"><i></i><i></i><i></i></span>' : `<span class="msg-text">${esc(m.text)}</span>`}
     ${(m.cards || []).map(c => planCard(c, m.cards.length === 1)).join('')}
-    ${m.undone ? '<div class="learned">↩︎ Cambio deshecho</div>' : (m.cards?.length || m.did?.length) && !m.pending ? `<div class="row plan-act">${m.cards?.some(c => c.today) && i === S.chat.length - 1 ? '<button class="btn primary small" data-a="plan-go">💪 ¡Vamos!</button>' : ''}${canUndo(m) ? '<button class="btn ghost small" data-a="plan-undo">↩︎ Deshacer</button>' : ''}</div>` : ''}
+    ${m.undone || m.pending ? '' : (m.acts || []).map(id => actBlock(id, i)).join('')}
+    ${m.undone ? '<div class="learned">↩︎ Cambio deshecho</div>' : (m.cards?.length || m.did?.length || m.acts?.length) && !m.pending ? `<div class="row plan-act">${m.cards?.some(c => c.today) && i === S.chat.length - 1 ? '<button class="btn primary small" data-a="plan-go">💪 ¡Vamos!</button>' : ''}${canUndo(m) ? '<button class="btn ghost small" data-a="plan-undo">↩︎ Deshacer</button>' : ''}</div>` : ''}
     ${m.did?.length && !m.undone ? `<div class="learned did">✅ ${m.did.map(esc).join('<br>✅ ')}</div>` : ''}
     ${m.learned?.length ? `<div class="learned">🧠 Me lo apunto: ${esc(m.learned.join('; '))}</div>` : ''}
     ${m.err ? `<div class="small muted">Detalle: ${esc(m.err)}</div>` : ''}
@@ -1946,13 +1990,15 @@ function sendChat(text) {
         const r = await BR.reply(S, hist, { onText: t => { said = t; paint(); }, onStatus: paint, onChange: () => { touched = true; refreshUnder(); }, screen: screenText() });
         const after = RT.planSnapshot(S);
         if (touched && after !== before) { ui.undo = { before, after, t: reply.t }; navigator.vibrate?.(30); }
-        return { cards: r.cards, text: r.text || (r.did.length || r.cards.length ? 'Hecho.' : 'Te escucho. Cuéntame un poco más.'), mood: CH.moodOf(r.text), actions: r.actions, learned: r.learned, did: r.did };
+        return { cards: r.cards, acts: r.acts, text: r.text || (r.did.length || r.cards.length || r.acts?.length ? 'Hecho.' : 'Te escucho. Cuéntame un poco más.'), mood: CH.moodOf(r.text), actions: r.actions, learned: r.learned, did: r.did };
       } catch (e) {
         console.error(e);
         const d = BR.describeError(e);
         // Sin conexión: respondo de memoria si puedo
         const asked = d.kind === 'net' && J.parseNote(text), saved = asked && noteFromChat(asked, 'anecdote', reply);
         if (saved) return { ...saved, text: 'Sin conexión, pero apuntado queda.', mood: 'happy' };
+        const sport = d.kind === 'net' && SPT.parse(text);
+        if (sport?.minutes) return logSport(sport, reply);
         const rule = d.kind === 'net' ? CH.ruleReply(S, text) : null;
         if (rule) return { ...rule, err: 'Sin conexión con Claude: te respondo de memoria.' };
         return { text: d.text, mood: 'worried', err: String(e?.message || e).slice(0, 160) };
@@ -1963,6 +2009,11 @@ function sendChat(text) {
   const asked = J.parseNote(text);
   if (asked) {
     brunoReply(async reply => { await wait(400); return { text: 'Apuntado en tu diario.', mood: 'happy', ...noteFromChat(asked, 'anecdote', reply) }; }, text);
+    return;
+  }
+  const sport = SPT.parse(text);
+  if (sport) {
+    brunoReply(async reply => { await wait(400); return sport.minutes ? logSport(sport, reply) : { text: `¿Cuánto duró? Dímelo todo junto, por ejemplo: «${sport.sport.toLowerCase()} 60 minutos».`, mood: 'happy' }; }, text);
     return;
   }
   const learned = M.learnFromMessage(S, text), kind = J.dayKind(text);
@@ -2553,6 +2604,7 @@ function render() {
   if (!S.profile) html = vOnboarding();
   else if (S.active?.started && name !== 'run' && name !== 'home' && !['program', 'progress', 'ex', 'journal', 'history', 'medals', 'profile', 'workout', 'tech', 'analyze', 'report', 'chat'].includes(name)) { go('run'); return; }
   else html = (VIEWS[name] || vHome)(arg);
+  SV.closeEditor();
   JV.leave(); // guarda lo que se estuviera escribiendo en el diario
   if (html) { $app.innerHTML = html; animateFigures($app); $app.querySelectorAll('.rungs').forEach(r => { const n = r.querySelector('.rung.now'); if (n) r.scrollLeft = Math.max(0, n.offsetLeft - r.offsetLeft - 120); }); }
   if (name === 'summary' && ui.summary && !ui.summary.celebrated) {
@@ -2573,7 +2625,7 @@ function render() {
   if (name === 'analyze') setupOverlay();
   if (name === 'photo-wizard' && ui.ph?.step === 'shot' && !ui.ph.camErr) attachCamera(); else stopCamera();
   const jn = document.getElementById('jn');
-  if (jn) JV.mount(jn, arg, { state: () => S, persist, toast, mascot: size => mascot('happy', { size, coach: CO.coachId(S), name: CO.coachName(S) }) });
+  if (jn) JV.mount(jn, arg, { state: () => S, persist, toast, editSport: editAct, mascot: size => mascot('happy', { size, coach: CO.coachId(S), name: CO.coachName(S) }) });
   PDB.hydrate($app);
   updateFab();
   const use = document.getElementById('jn-usage');
@@ -2829,6 +2881,9 @@ const actions = {
     toast(esc(r.did));
   },
   'medals-of': el => { history.replaceState(null, '', `#/medals${el.dataset.v ? `/${el.dataset.v}` : ''}`); rerender(); },
+  'act-edit': el => editAct(el.dataset.id),
+  'sp-ans': el => answerAct(el.dataset.id, el.dataset.q, el.dataset.v),
+  'sp-skip': el => answerAct(el.dataset.id, el.dataset.q, null, { all: !!el.dataset.all }),
   'act-del': el => changePlan(() => AC.remove(S, el.dataset.id)),
   'day-rest': el => changePlan(() => RT.setRest(S, el.dataset.k)),
   'plan-go': () => {
@@ -3171,6 +3226,14 @@ document.addEventListener('click', e => {
   if (!el || el.disabled) return;
   const fn = actions[el.dataset.a];
   if (fn) { e.preventDefault(); fn(el, e); }
+});
+
+// Respuesta escrita a una pregunta de la ficha
+document.addEventListener('submit', e => {
+  const f = e.target.closest('form[data-sp-ans]');
+  if (!f) return;
+  e.preventDefault();
+  if (f.elements.v.value.trim()) answerAct(f.dataset.id, f.dataset.q, f.elements.v.value);
 });
 
 // Formularios de los retos: valen el botón y la tecla Intro

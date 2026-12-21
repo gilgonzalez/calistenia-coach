@@ -5,7 +5,9 @@ import * as PDB from './photo-db.js';
 import * as MD from './media.js';
 import { num } from './challenges.js';
 import { TIER_LABEL } from './data.js';
-import { icon as sportIcon } from './activities.js';
+import * as AC from './activities.js';
+import * as SP from './sports.js';
+import { card as sportCard, align } from './sports-view.js';
 import { dayKey, daysBetween } from './coach.js';
 import { EXINFO } from './exinfo.js';
 import { figureSVG, animateFigures } from './figure.js';
@@ -115,7 +117,7 @@ function dayPage(k, live = true) {
     ${p.notes.map(n => noteBlock(n, live)).join('')}
     ${felt ? `<p>Antes de entrenar, ${esc(felt)}.</p>` : ''}
     ${p.sessions.map(sessionBlock).join('')}
-    ${p.sports.map(a => `<div class="jn-log"><b><span class="hl">${sportIcon(a.sport)} ${esc(a.sport)}, ${a.minutes} min</span></b>${a.level ? `<span>Intensidad</span><i>${a.level} de 3</i>` : ''}${a.note ? `<span class="wide">${esc(a.note)}</span>` : ''}</div>`).join('')}
+    ${p.sports.map(a => `${sportCard(a, `data-j="sport" data-id="${esc(a.id)}"`)}${a.note ? `<p>${esc(a.note)}</p>` : ''}${a.reply ? coachSays(a.reply) : ''}`).join('')}
     ${p.tech.map(a => `<div class="jn-log"><b><a href="#/report/${esc(a.id)}"><span class="hl">Técnica: ${esc(a.name)}</span></a></b><span>Nota</span><i>${esc(a.score)} de 100</i></div>`).join('')}
     ${p.challenges.map(c => challengeBlock(c, special[c.id])).join('')}
     ${p.medals.length ? `<ul class="jn-medals ${p.medals.length > 3 ? 'many' : ''}">${p.medals.map(medalCard).join('')}</ul>` : ''}
@@ -138,6 +140,11 @@ function monthCell(k, i, thumb) {
   const what = [a.s && 'sesión', a.met && 'reto cumplido', a.p && 'foto o vídeo', a.n && 'nota', a.star && 'momento destacado'].filter(Boolean).join(', ');
   return `<button data-j="go" data-day="${k}" class="${a.met ? 'met ' : ''}${d.mk[k] ? '' : 'off '}${k === today ? 'now' : ''}" ${k > today ? 'disabled' : ''} aria-label="${i + 1} de ${monthName(k)}${what ? `: ${what}` : ''}"><b>${i + 1}</b>${a.star ? '<i class="star">★</i>' : ''}${thumb != null ? `<span class="th"><img data-key="${esc(thumb)}" alt=""></span>` : `${a.s ? '<i class="s"></i>' : ''}${a.n ? '<i class="n"></i>' : ''}`}</button>`;
 }
+function sportsOf(ym) {
+  const l = AC.all(d.st).filter(a => dayKey(a.date).startsWith(ym)), best = SP.favourites(l);
+  return l.length ? `<h3>Tus deportes</h3><ul class="jn-sports">${SP.totals(l).map(x => `<li><i>${AC.icon(x.sport)}</i><b>${esc(x.sport)}</b><b>${esc(x.count)}</b><span>${esc(x.text)}</span></li>`).join('')}</ul>
+    ${best.length ? `<h3>Clases que repetir</h3>${best.map(a => sportCard(a, `data-j="go" data-day="${dayKey(a.date)}"`).replace('Corregir', 'Abrir el día de')).join('')}` : ''}` : '';
+}
 function monthPage(ym) {
   const [y, m] = ym.split('-').map(Number), gap = (new Date(y, m - 1, 1).getDay() + 6) % 7, now = dayKey().slice(0, 7);
   const keys = [...Array(new Date(y, m, 0).getDate())].map((_, i) => `${ym}-${String(i + 1).padStart(2, '0')}`);
@@ -148,6 +155,7 @@ function monthPage(ym) {
     <p class="jn-date">${sum || y}</p>
     <div class="jn-cal">${WD.map((x, i) => `<span aria-label="${WD_LONG[i]}">${x}</span>`).join('')}${'<span></span>'.repeat(gap)}${keys.map((k, i) => monthCell(k, i, thumbs[k])).join('')}</div>
     <div class="jn-key"><span><i class="s"></i>Sesión</span><span><i class="r"></i>Reto cumplido</span><span><i class="p"></i>Foto o vídeo</span><span><i class="n"></i>Nota</span></div>
+    ${sportsOf(ym)}
     ${moments.length ? `<h3>Momentos del mes</h3><ul class="jn-list">${moments.map(x => `<li><button data-j="go" data-day="${x.day}"><i>${x.icon}</i><span><b>Día ${at(x.day).getDate()}: ${esc(x.title)}</b><br>${esc(x.text)}</span></button></li>`).join('')}</ul>` : ''}`;
 }
 
@@ -217,6 +225,7 @@ function draw({ keep = false } = {}) {
   const pages = root.querySelector('.jn-pages'), y = keep ? pages.querySelector('.jn-leaf')?.scrollTop || 0 : 0;
   const l = leaf(v.tab === 'day' ? dayPage(v.day) : v.tab === 'month' ? monthPage(v.month) : thenPage());
   pages.replaceChildren(l);
+  align(l);
   l.scrollTop = y;
   root.querySelectorAll('[role=tab]').forEach(b => { const on = b.dataset.tab === v.tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
   strip();
@@ -231,6 +240,7 @@ function begin(k) {
   const fwd = k > cur(), pages = root.querySelector('.jn-pages'), now = pages.querySelector('.jn-leaf');
   const other = leaf(v.tab === 'day' ? dayPage(k, false) : monthPage(k), !fwd);
   if (fwd) { now.classList.add('over'); pages.prepend(other); } else { tilt(other, -100); pages.append(other); }
+  align(other);
   return { k, fwd, mv: fwd ? now : other, a: fwd ? 0 : -100 };
 }
 function settle(t, ok) {
@@ -336,6 +346,7 @@ const DO = {
     v.edit = null; ctx.persist(); refresh();
   },
   open: el => openViewer(el.dataset.id),
+  sport: el => { commitDraft(); ctx.editSport(el.dataset.id); },
 };
 
 function wire(el) {

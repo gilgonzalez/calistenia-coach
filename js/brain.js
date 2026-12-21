@@ -5,6 +5,7 @@ import * as C from './coach.js';
 import * as PG from './program.js';
 import * as R from './routines.js';
 import * as AC from './activities.js';
+import * as SP from './sports.js';
 import * as G from './guided.js';
 import * as CL from './challenges.js';
 import * as TQ from './technique.js';
@@ -168,13 +169,31 @@ export const TOOLS = [
   tool('log_weight', 'Registra su peso corporal de hoy cuando te lo diga.', {
     kg: { type: 'number', minimum: 25, maximum: 300 },
   }, ['kg']),
-  tool('log_activity', 'Registra otro deporte o actividad que ya ha hecho fuera de la calistenia: spinning, pádel, fútbol, HIIT, correr… Úsala siempre que te cuente que lo ha hecho, una vez por actividad, sin pedir permiso. Para corregir una ya registrada, pasa su id con todos los datos buenos. No la uses para planes futuros ni para sus entrenos de calistenia.', {
+  tool('log_activity', 'Registra otro deporte o actividad que ya ha hecho fuera de la calistenia: spinning, pádel, fútbol, HIIT, correr… Úsala siempre que te cuente que lo ha hecho, una vez por actividad, sin pedir permiso. Rellena todos los datos que cuente, sin inventar ninguno. Para corregir o completar una ya registrada, pasa su id, deporte y minutos, y solo los datos que cambian. No la uses para planes futuros ni para sus entrenos de calistenia.', {
     sport: { type: 'string', description: 'Nombre corto del deporte. Ej.: "Spinning", "Pádel"' },
     minutes: { type: 'integer', minimum: 1, maximum: 900, description: 'Duración en minutos' },
     level: { type: 'integer', minimum: 1, maximum: 3, description: 'Intensidad en su escala: 1 = suave, 2 = media, 3 = intensa. Omítelo si no lo dice ni se deduce de sus palabras.' },
     date: { type: 'string', description: 'Día en que lo hizo, AAAA-MM-DD. Si se omite, hoy.' },
-    note: { type: 'string', description: 'Opcional: sensaciones o detalles útiles que haya contado' },
-    id: { type: 'string', description: 'Solo para corregir: id de la actividad' },
+    note: { type: 'string', description: 'Opcional: sus sensaciones o anécdotas, con sus palabras. No repitas aquí lo que ya va en otro campo.' },
+    reply: { type: 'string', description: 'Opcional: tu comentario al margen en su diario, una frase corta y con carácter, sobre algo concreto' },
+    mode: { type: 'string', enum: ['match', 'class', 'casual', 'competition'], description: 'Pádel: match (partido, siempre amistoso) o class (clase). Fútbol: casual (pachanga) o competition (liga, torneo). Omítelo si no está claro.' },
+    result: { type: 'string', enum: Object.keys(SP.RESULTS), description: 'Solo si no da el marcador: won ganado, lost perdido, drawn empatado' },
+    sets: { type: 'array', items: { type: 'array', items: { type: 'integer' } }, description: 'Pádel: cada set como [juegos suyos, juegos rivales]. Ej.: [[6,3],[4,6],[6,4]]' },
+    score: { type: 'array', items: { type: 'integer' }, description: 'Fútbol: [goles de su equipo, goles rivales]' },
+    partners: { type: 'array', items: { type: 'string' }, description: 'Con quién jugó. En pádel, su pareja' },
+    rivals: { type: 'array', items: { type: 'string' }, description: 'Contra quién: nombres o equipo' },
+    topic: { type: 'string', description: 'Clase de pádel: de qué iba, en pocas palabras. Ej.: "Bandeja"' },
+    teacher: { type: 'string', description: 'Quién daba la clase' },
+    title: { type: 'string', description: 'Spinning: nombre de la sesión' },
+    rating: { type: 'integer', description: 'Spinning: cuánto le gustó, de 1 a 5, solo si lo dice' },
+    round: { type: 'string', description: 'Fútbol de competición: liga, torneo o jornada' },
+    position: { type: 'string', description: 'Fútbol: en qué posición jugó' },
+    goals: { type: 'integer', description: 'Fútbol: goles suyos' }, assists: { type: 'integer', description: 'Fútbol: asistencias suyas' },
+    km: { type: 'number' }, watts: { type: 'integer', description: 'Vatios medios' },
+    rounds: { type: 'integer', description: 'HIIT: rondas en total' }, work: { type: 'integer', description: 'HIIT: segundos de trabajo' }, rest: { type: 'integer', description: 'HIIT: segundos de descanso' },
+    exercises: { type: 'array', items: { type: 'string' }, description: 'HIIT: ejercicios' },
+    pulse: { type: 'integer', description: 'Pulso medio' }, pulseMax: { type: 'integer', description: 'Pulso máximo' }, kcal: { type: 'integer' },
+    id: { type: 'string', description: 'Solo para corregir o completar: id de la actividad' },
   }, ['sport', 'minutes']),
   tool('delete_activity', 'Borra una actividad de otro deporte registrada por error.', { id: { type: 'string' } }, ['id']),
   tool('log_challenge', 'Apunta en un reto diario las repeticiones que te cuente que ha hecho fuera de una sesión («acabo de hacer 20 flexiones»). No la uses para series hechas dentro de un entreno salvo que lo pida. Si se equivocó, pasa total con la cifra correcta de ese día.', {
@@ -393,7 +412,8 @@ Sus rutinas las gestionas tú, enteras: calentamiento, bloque principal y estira
 - No digas que has cambiado algo si la herramienta no lo ha confirmado.
 
 Otros deportes:
-- Cuando te cuente que ha hecho otro deporte, regístralo con log_activity. Su escala de intensidad va de 1 (suave) a 3 (intensa). Si no dice la duración, pregúntasela antes; si solo falta el nivel, regístralo y pregúntaselo después.
+- Cuando te cuente que ha hecho otro deporte, regístralo con log_activity. Su escala de intensidad va de 1 (suave) a 3 (intensa). Si no dice la duración, pregúntasela antes; es lo único que necesitas. Al registrarlo, la app enseña una ficha con todos los datos y pregunta ella, con botones, lo que falte (resultado, pareja, nivel…). No repitas los datos de la ficha ni hagas esas preguntas: reacciona en una frase.
+- Si después te cuenta algo más de esa actividad, complétala con su id. El pádel nunca es competición: es partido amistoso o clase.
 - Cuenta de verdad para su evolución: valóralo como trabajo y resistencia, y úsalo al hablar de su fatiga, su recuperación, su constancia o un estancamiento. No le digas que está parado si ha hecho otro deporte.
 - No sustituye a la calistenia ni cambia su plan por sí solo. No toques la rutina por ello salvo que te lo pida; si ves un choque claro (mucha carga de piernas o cansancio acumulado), coméntaselo y propón el ajuste.
 
@@ -493,7 +513,7 @@ export async function reply(st, history, { onText, onStatus, onChange, screen } 
   if (!messages.length) throw new Error('Nada que responder');
   const system = [{ type: 'text', text: persona(st) }, { type: 'text', text: catalogPrompt(), cache_control: { type: 'ephemeral' } }, { type: 'text', text: situation(st, screen) }];
   let text = '';
-  const actions = [], learned = [], did = [], cards = [];
+  const actions = [], learned = [], did = [], cards = [], acts = [];
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     if (text && !/\s$/.test(text)) text += ' ';
     const stream = api.messages.stream({
@@ -509,7 +529,7 @@ export async function reply(st, history, { onText, onStatus, onChange, screen } 
     stream.on('streamEvent', ev => { if (ev.type === 'content_block_start' && ev.content_block.type === 'tool_use') onStatus?.(STATUS[ev.content_block.name] || 'Pensando…'); });
     stream.on('text', delta => { text += delta; onText?.(text); });
     const msg = await stream.finalMessage();
-    if (msg.stop_reason === 'refusal') return { text: text.trim() || 'Eso prefiero no responderlo. Hablemos de tu entreno.', actions, learned, did, cards };
+    if (msg.stop_reason === 'refusal') return { text: text.trim() || 'Eso prefiero no responderlo. Hablemos de tu entreno.', actions, learned, did, cards, acts };
     if (msg.stop_reason === 'pause_turn') { messages.push({ role: 'assistant', content: msg.content }); continue; }
     const uses = msg.content.filter(b => b.type === 'tool_use');
     // Una herramienta cortada por max_tokens no se ejecuta nunca
@@ -520,13 +540,13 @@ export async function reply(st, history, { onText, onStatus, onChange, screen } 
       const r = runTool(st, u.name, u.input);
       if (r.action) actions.push(r.action);
       if (r.learned) learned.push(r.learned);
-      if (r.card) cards.push(r.card); else if (r.did) did.push(r.did);
+      if (r.act) { if (!acts.includes(r.act)) acts.push(r.act); } else if (r.card) cards.push(r.card); else if (r.did) did.push(r.did);
       if (r.changed) onChange?.();
       return { type: 'tool_result', tool_use_id: u.id, content: r.out, ...(r.error ? { is_error: true } : {}) };
     });
     messages.push({ role: 'user', content: results });
   }
-  return { text: text.trim(), actions, learned, did, cards };
+  return { text: text.trim(), actions, learned, did, cards, acts };
 }
 
 // Tras cada entreno, el coach reflexiona y guarda lo que aprende de ti (en segundo plano)

@@ -191,3 +191,7 @@
 
 @media (max-width: 350px) { .jn-tabs { padding-left: 14px; } .jn-tabs button { padding: 0 8px; font-size: 13px; } }
 @media (max-height: 620px) { .jn-strip .d { height: 52px; } .jn-strip .d b { line-height: 22px; } }
+
+/* En el diario los avisos salen sobre la semana, para no tapar los separadores */
+.jn-on:not(.bz-open) .toast { top: auto; bottom: calc(146px + var(--safe-b)); }
+.jn-on:not(.bz-open) .toast:not(.in) { opacity: 0; transform: translate(-50%, 30px); }

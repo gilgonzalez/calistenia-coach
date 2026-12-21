@@ -2,9 +2,10 @@
 // Son carga y trabajo cardiovascular que el entrenador tiene en cuenta, pero no cuentan como
 // sesiones de calistenia: no tocan rachas, niveles, récords ni XP, ni cambian la sesión por sí solos.
 import { dayKey, daysBetween, uid } from './coach.js';
+import * as SP from './sports.js';
 
 const plain = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-const ICONS = [[/spinning|cicl|bici|btt/, '🚴'], [/padel|tenis|squash|badminton/, '🎾'], [/futbol|futsal/, '⚽'], [/hiit|crossfit|funcional|tabata/, '🔥'], [/correr|running|carrera|trail/, '🏃'], [/nada|natacion/, '🏊'], [/camina|senderismo|paseo/, '🥾'], [/basket|baloncesto/, '🏀'], [/boxeo|kick|judo|karate|mma/, '🥊'], [/yoga|pilates/, '🧘'], [/escalada|boulder/, '🧗']];
+const ICONS = [[/spinning|cicl|bici|btt/, '🚴'], [/padel|tenis|squash|badminton/, '🎾'], [/futbol|futsal|futbito|pachanga/, '⚽'], [/hiit|crossfit|funcional|tabata/, '🔥'], [/correr|running|carrera|trail/, '🏃'], [/nada|natacion/, '🏊'], [/camina|senderismo|paseo/, '🥾'], [/basket|baloncesto/, '🏀'], [/boxeo|kick|judo|karate|mma/, '🥊'], [/yoga|pilates/, '🧘'], [/escalada|boulder/, '🧗']];
 export const icon = sport => ICONS.find(([re]) => re.test(plain(sport)))?.[1] || '🏅';
 export const LEVELS = { 1: 'suave', 2: 'medio', 3: 'intenso' };
 
@@ -22,10 +23,17 @@ export const whenText = a => { const n = ago(a); return n === 0 ? 'hoy' : n === 
 export const valid = i => typeof i.sport === 'string' && i.sport.trim().length > 1 && i.sport.length <= 40
   && Number.isInteger(i.minutes) && i.minutes >= 1 && i.minutes <= 900
   && (i.level == null || [1, 2, 3].includes(i.level))
-  && (i.date == null || typeof i.date === 'string') && (i.note == null || typeof i.note === 'string') && (i.id == null || typeof i.id === 'string');
+  && (i.date == null || typeof i.date === 'string') && (i.note == null || typeof i.note === 'string') && (i.id == null || typeof i.id === 'string')
+  && (i.reply == null || typeof i.reply === 'string') && SP.FIELDS.every(f => i[f] == null || TYPES[typeof i[f] === 'object' ? 'list' : typeof i[f]]?.includes(f));
+// Tipo de cada dato propio; lo que no encaje en el deporte lo descarta SP.details
+const TYPES = {
+  string: ['mode', 'result', 'teacher', 'title', 'topic', 'round', 'position'], list: ['partners', 'rivals', 'sets', 'score', 'exercises'],
+  number: ['goals', 'assists', 'rating', 'km', 'watts', 'rounds', 'work', 'rest', 'pulse', 'pulseMax', 'kcal'],
+};
 
-// Registra una actividad o, con id, corrige una ya registrada
-export function log(st, i) {
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Registra una actividad o, con id, corrige una ya registrada. whole: los datos propios sustituyen a los que había
+export function log(st, i, { whole = false } = {}) {
   const today = dayKey();
   const old = i.id ? all(st).find(a => a.id === i.id) : null;
   if (i.id && !old) return { out: 'No existe esa actividad. Mira los ids en la lista de otros deportes.', error: true };
@@ -35,16 +43,35 @@ export function log(st, i) {
   if (daysBetween(k, today) > 366) return { out: 'Solo se registran actividades del último año.', error: true };
   const raw = i.sport.trim();
   const sport = raw[0].toUpperCase() + raw.slice(1);
-  const twin = all(st).find(a => a !== old && dayKey(a.date) === k && plain(a.sport) === plain(sport) && a.minutes === i.minutes && (i.level == null || a.level === i.level));
-  if (twin) return { out: `Ya estaba registrada [${twin.id}]: no la dupliques.` };
+  const own = SP.details(sport, { ...(old && !whole ? old : {}), ...Object.fromEntries(SP.FIELDS.filter(f => i[f] != null).map(f => [f, i[f]])), ...(old && !whole && i.result && !i.sets && !i.score && SP.fromScore(old) !== i.result ? { sets: undefined, score: undefined } : {}) }); // un resultado que contradice el marcador guardado lo sustituye
+  const twin = all(st).find(a => a !== old && dayKey(a.date) === k && plain(a.sport) === plain(sport) && a.minutes === i.minutes && (i.level == null || a.level === i.level) && SP.FIELDS.every(f => own[f] == null || a[f] == null || same(own[f], a[f])));
+  if (twin) return { out: `Ya estaba registrada [${twin.id}]: no la dupliques. Para añadirle datos, repite con ese id.` };
   const sameDay = old && dayKey(old.date) === k;
   const a = {
-    id: old?.id || uid(), sport, minutes: i.minutes, level: i.level ?? old?.level ?? null,
-    note: (i.note ?? old?.note ?? '').slice(0, 240),
+    id: old?.id || uid(), sport, minutes: i.minutes, level: i.level ?? (whole ? null : old?.level) ?? null,
+    note: (i.note ?? old?.note ?? '').slice(0, 240), reply: (i.reply ?? old?.reply ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
+    ...own, ...(old?.asked ? { asked: old.asked } : {}),
     date: sameDay ? old.date : k === today ? new Date().toISOString() : new Date(`${k}T12:00`).toISOString(),
   };
   st.activities = [...all(st).filter(x => x !== old), a].sort((x, y) => Date.parse(x.date) - Date.parse(y.date));
-  return { out: `${old ? 'Corregida' : 'Registrada'} [${a.id}]: ${text(a)}, ${k}.${a.level ? '' : ' Falta el nivel (1-3).'}\n${summary(st)}`, changed: true, did: `${icon(sport)} ${text(a)} (${whenText(a)})` };
+  const q = SP.question(a);
+  return { out: `${old ? 'Corregida' : 'Registrada'} ${line(a)}\n${q ? `La app le pregunta ahora con botones: «${q.ask}» No se lo preguntes tú.\n` : ''}${summary(st)}`, changed: true, act: a.id, did: `${icon(sport)} ${text(a)} (${whenText(a)})` };
+}
+
+// Respuesta a una pregunta de la ficha. value null: la salta; all: no preguntar más
+export function reply(st, id, q, value, { all: stop = false } = {}) {
+  const a = all(st).find(x => x.id === id);
+  if (!a) return { out: 'Esa actividad ya no está.', error: true };
+  if (value == null) { a.asked = [...(a.asked || []), stop ? '*' : q]; return { changed: true }; }
+  const got = SP.answer(a, q, value);
+  if (got.error) return { out: got.error, error: true };
+  if (got.level) a.level = got.level;
+  else {
+    const own = SP.details(a.sport, { ...a, ...got });
+    for (const f of SP.FIELDS) delete a[f];
+    Object.assign(a, own);
+  }
+  return { changed: true };
 }
 
 export function remove(st, id) {
@@ -67,7 +94,7 @@ export function summary(st) {
   return `Últimos 7 días: ${t.sessions} ${t.sessions === 1 ? 'sesión' : 'sesiones'}, ${t.minutes} min, carga ${t.load} (minutos × nivel). Media semanal de las 4 semanas anteriores: ${t.usual}.`;
 }
 
-export const line = a => `[${a.id}] ${dayKey(a.date)}: ${text(a)}${a.level ? ` (${LEVELS[a.level]})` : ''}${a.note ? `. ${a.note}` : ''}`;
+export const line = a => `[${a.id}] ${dayKey(a.date)}: ${text(a)}${a.level ? ` (${LEVELS[a.level]})` : ''}${SP.summary(a) ? `. ${SP.summary(a)}` : ''}${a.note ? `. ${a.note}` : ''}`;
 // Para el entrenador: las dos últimas semanas en detalle
 export function promptText(st) {
   if (!all(st).length) return '(ninguno registrado)';
