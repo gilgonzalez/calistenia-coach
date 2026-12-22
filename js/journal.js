@@ -6,9 +6,11 @@ import * as C from './coach.js';
 import * as CL from './challenges.js';
 import * as AC from './activities.js';
 import * as SP from './sports.js';
+import * as SL from './sleep.js';
 
 const { dayKey, daysBetween, uid } = C;
-export const KINDS = ['anecdote', 'sleep', 'pain', 'mood', 'other'];
+// sleep: cómo durmió, contado con palabras; dream: algo que soñó y recuerda
+export const KINDS = ['anecdote', 'sleep', 'dream', 'pain', 'mood', 'other'];
 export const MAX_TEXT = 2000;
 export const MAX_VIDEO = 150 * 1024 * 1024;
 
@@ -201,10 +203,11 @@ export function pageOf(st, k, hl = highlights(st)) {
     challenges: CL.all(st).map(c => ({ id: c.id, name: c.name, icon: c.icon, ...CL.day(c, k) })).filter(d => d.n > 0),
     tech: (st.analyses || []).filter(same),
     weight: (st.body || []).filter(same).pop()?.weight ?? null,
+    sleep: SL.on(st, k),
     checkin: ck ? { badSleep: ck.sleep <= 2, pain: (ck.pain || []).map(z => PAIN_ZONES[z] || z) } : null,
     medals: hl[k]?.medals || [], moments: hl[k]?.moments || [],
   };
-  p.empty = !p.media.length && !p.notes.length && !p.sessions.length && !p.sports.length && !p.challenges.length && !p.tech.length && p.weight == null && !p.medals.length && !p.moments.length;
+  p.empty = !p.media.length && !p.notes.length && !p.sessions.length && !p.sports.length && !p.challenges.length && !p.tech.length && p.weight == null && !p.sleep && !p.medals.length && !p.moments.length;
   return p;
 }
 
@@ -217,6 +220,7 @@ export function marks(st, hl = highlights(st)) {
   (st.photos || []).forEach(p => on(dayKey(p.date), 'p'));
   mediaOf(st).forEach(m => on(m.day, 'p'));
   notesOf(st).forEach(n => on(n.day, 'n'));
+  SL.all(st).forEach(n => on(n.day));
   for (const c of CL.all(st)) for (const k of Object.keys(c.days)) { const d = CL.day(c, k); if (d.n) on(k, d.met && 'met'); }
   (st.analyses || []).forEach(a => on(dayKey(a.date)));
   (st.body || []).forEach(b => on(dayKey(b.date)));
@@ -291,7 +295,7 @@ export function compare(st, stop) {
 }
 
 // ---------- Para el entrenador ----------
-const noteLine = n => `[${n.id}] ${n.day}: ${n.text}${n.reply ? ` (tu comentario: ${n.reply})` : ''}`;
+const noteLine = n => `[${n.id}] ${n.day}${n.kind === 'dream' ? ' (un sueño)' : ''}: ${n.text}${n.reply ? ` (tu comentario: ${n.reply})` : ''}`;
 export const promptText = st => [...notesOf(st)].sort((a, b) => a.day.localeCompare(b.day)).slice(-8).map(noteLine).join('\n') || '(sin notas todavía)';
 export function fullText(st) {
   const hl = highlights(st), notes = [...notesOf(st)].sort((a, b) => a.day.localeCompare(b.day)).slice(-150);

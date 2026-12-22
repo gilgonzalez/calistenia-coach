@@ -131,3 +131,31 @@ export const lines = {
   start: ['Vamos allá. Empezamos con el calentamiento.', 'Venga, a calentar primero.', 'Empezamos. Primero, calentamiento.'],
 };
 export const line = (key, rnd = Math.random) => variant(lines[key], rnd);
+
+// ---------- Dictado ----------
+// El reconocimiento de voz del navegador no pone comas ni puntos, y «no, me encuentro bien» se queda en
+// «no me encuentro bien». Lo único que conserva es el ritmo al que llegan las palabras: una pausa clara entre
+// dos palabras se marca con una coma. Es una pista, no una certeza; el coach sabe que el texto viene dictado.
+const word = w => plain(w).replace(/[^a-z0-9ñ]/g, '');
+export function pauses(gap = 750) {
+  let prev = [], changed = null;
+  const cuts = new Set();
+  return {
+    // txt: la transcripción acumulada en cada resultado; now: milisegundos
+    feed(txt, now) {
+      const words = String(txt).trim().split(/\s+/).filter(Boolean);
+      if (words.join(' ') === prev.join(' ')) return;
+      // Solo si lo ya dicho sigue igual (la última palabra puede corregirse) y llegan palabras nuevas tras el silencio
+      const kept = prev.slice(0, -1).every((w, i) => word(w) === word(words[i] || ''));
+      if (changed != null && prev.length && words.length > prev.length && kept && now - changed >= gap) cuts.add(prev.length);
+      prev = words; changed = now;
+    },
+    text: txt => punctuate(txt, cuts),
+  };
+}
+export function punctuate(txt, cuts = []) {
+  const words = String(txt).trim().split(/\s+/).filter(Boolean);
+  for (const c of cuts) if (c > 0 && c < words.length && !/[,.;:!?¿¡]$/.test(words[c - 1])) words[c - 1] += ',';
+  const out = words.join(' ');
+  return out ? out[0].toUpperCase() + out.slice(1) : '';
+}

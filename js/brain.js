@@ -10,6 +10,7 @@ import * as G from './guided.js';
 import * as CL from './challenges.js';
 import * as TQ from './technique.js';
 import * as J from './journal.js';
+import * as SL from './sleep.js';
 import * as M from './memory.js';
 import { POSES, photoDue } from './photos.js';
 import { buildContext, findExercise } from './chat.js';
@@ -83,7 +84,7 @@ const SECTIONS = {
   plan: 'plan y rutinas de los próximos 14 días', stats: 'estadísticas globales, racha, XP y rango', records: 'récords personales',
   tests: 'todas las evaluaciones', weight: 'historial de peso', achievements: 'medallas conseguidas y pendientes',
   technique: 'lista de todos los análisis de técnica en vídeo', photos: 'sesiones de fotos de seguimiento (fechas y poses; no puedes ver las imágenes)',
-  level_history: 'fechas de cada subida de nivel', mygym: 'estado de la conexión con MyGym', activities: 'todos los otros deportes registrados (spinning, pádel, fútbol, HIIT…)', challenges: 'retos diarios: historial por días y medallas', journal: 'diario: todas las notas por fecha, momentos destacados y días con fotos o vídeos',
+  level_history: 'fechas de cada subida de nivel', mygym: 'estado de la conexión con MyGym', activities: 'todos los otros deportes registrados (spinning, pádel, fútbol, HIIT…)', challenges: 'retos diarios: historial por días y medallas', sleep: 'todas las noches apuntadas: horas, puntuación, fases y despertares', journal: 'diario: todas las notas por fecha, momentos destacados y días con fotos o vídeos',
 };
 
 export const TOOLS = [
@@ -145,7 +146,7 @@ export const TOOLS = [
   tool('write_journal', 'Escribe una nota en su diario, en la página de un día. Úsala cuando te pida apuntar algo en el diario y también, sin pedir permiso, cuando te cuente algo propio de un día concreto que querrá recordar: molestias, una mala noche, cómo se sintió, un logro o una anécdota. Las sesiones, retos, otros deportes, peso, medallas y fotos ya salen solos en su página: no los repitas. No la uses para planes futuros, preguntas ni charla sin importancia.', {
     text: { type: 'string', description: 'La nota en primera persona, como si la escribiera él o ella, con sus palabras y sus detalles. Solo lo que ha contado: no añadas ni adornes nada.' },
     day: { type: 'string', description: 'Día del que habla, AAAA-MM-DD. Si se omite, hoy. Nunca futuro.' },
-    kind: { type: 'string', enum: J.KINDS, description: 'anecdote = anécdota o logro; sleep = descanso; pain = molestias; mood = ánimo; other = otra cosa' },
+    kind: { type: 'string', enum: J.KINDS, description: 'anecdote = anécdota o logro; sleep = cómo durmió, contado con palabras; dream = un sueño que recuerda; pain = molestias; mood = ánimo; other = otra cosa' },
     reply: { type: 'string', description: 'Opcional: tu comentario al margen de la página, una frase corta (máximo 15 palabras).' },
   }, ['text', 'kind']),
   tool('edit_journal', 'Corrige una nota del diario: su texto, su día o tu comentario. Si te da más detalles de algo ya apuntado hoy, amplía esa nota en vez de crear otra.', {
@@ -195,6 +196,20 @@ export const TOOLS = [
     pulse: { type: 'integer', description: 'Pulso medio' }, pulseMax: { type: 'integer', description: 'Pulso máximo' }, kcal: { type: 'integer' },
     id: { type: 'string', description: 'Solo para corregir o completar: id de la actividad' },
   }, ['sport', 'minutes']),
+  tool('log_sleep', 'Apunta cómo durmió una noche con los datos que te dé de su reloj o de cómo se sintió. Úsala siempre que te los cuente, sin pedir permiso. La noche va en el día en que se despertó. Si esa noche ya estaba, se completa: pasa solo lo nuevo o lo que cambia. Pon cada dato en su campo y no inventes ninguno; no le pidas los que falten.', {
+    date: { type: 'string', description: 'Día en que se despertó, AAAA-MM-DD. Si se omite, hoy.' },
+    minutes: { type: 'integer', minimum: 30, maximum: 960, description: 'Tiempo dormido en minutos. Ej.: 7 h 20 min = 440' },
+    score: { type: 'integer', minimum: 0, maximum: 100, description: 'Puntuación de sueño del reloj' },
+    deep: { type: 'integer', minimum: 0, maximum: 720, description: 'Minutos de sueño profundo' },
+    light: { type: 'integer', minimum: 0, maximum: 720, description: 'Minutos de sueño ligero' },
+    rem: { type: 'integer', minimum: 0, maximum: 720, description: 'Minutos de sueño REM' },
+    awake: { type: 'integer', minimum: 0, maximum: 600, description: 'Minutos despierto durante la noche' },
+    wakes: { type: 'integer', minimum: 0, maximum: 60, description: 'Veces que se despertó' },
+    bed: { type: 'string', description: 'Hora a la que se durmió, HH:MM' },
+    up: { type: 'string', description: 'Hora a la que se despertó, HH:MM' },
+    note: { type: 'string', description: 'Opcional: cómo se siente o algo de la noche, con sus palabras. Los sueños que recuerde van con write_journal (dream), no aquí.' },
+  }),
+  tool('delete_sleep', 'Borra la noche apuntada en un día, si lo pide o si se apuntó por error.', { date: { type: 'string', description: 'AAAA-MM-DD' } }, ['date']),
   tool('delete_activity', 'Borra una actividad de otro deporte registrada por error.', { id: { type: 'string' } }, ['id']),
   tool('log_challenge', 'Apunta en un reto diario las repeticiones que te cuente que ha hecho fuera de una sesión («acabo de hacer 20 flexiones»). No la uses para series hechas dentro de un entreno salvo que lo pida. Si se equivocó, pasa total con la cifra correcta de ese día.', {
     challenge: { type: 'string', description: 'Id del reto (entre corchetes en RETOS DIARIOS)' },
@@ -241,6 +256,8 @@ export function valid(name, i) {
     case 'log_weight': return typeof i.kg === 'number' && i.kg >= 25 && i.kg <= 300;
     case 'log_activity': return AC.valid(i);
     case 'delete_activity': return typeof i.id === 'string';
+    case 'log_sleep': return SL.valid(i);
+    case 'delete_sleep': return typeof i.date === 'string';
     case 'log_challenge': return typeof i.challenge === 'string' && (i.add == null) !== (i.total == null)
       && (i.add == null || (Number.isInteger(i.add) && i.add >= 1 && i.add <= CL.MAX_ADD)) && (i.total == null || (Number.isInteger(i.total) && i.total >= 0 && i.total <= 10000))
       && (i.date == null || typeof i.date === 'string');
@@ -306,6 +323,7 @@ const READERS = {
   level_history: st => orNone((st.levelLog || []).map(l => `${day(l.date)}: ${TRACKS[l.track].name} → ${C.exerciseFor(st, l.track, l.to).name}`), 'Sin subidas registradas.'),
   activities: st => orNone(AC.all(st).map(AC.line), 'Sin otros deportes registrados.'),
   challenges: CL.fullText,
+  sleep: SL.fullText,
   journal: J.fullText,
   mygym: st => `Entrenos importados de MyGym: ${st.workouts.filter(w => w.imported).length}. Sesiones enviadas allí sin terminar: ${Object.values(st.mygym?.planned || {}).map(p => `${p.templateName} (${day(p.at)})`).join(', ') || 'ninguna'}. Pendientes de valorar: ${st.workouts.filter(w => w.feedback === 'pending').length}.`,
 };
@@ -379,6 +397,8 @@ export function runTool(st, name, i) {
     case 'log_weight': { st.body.push({ date: new Date().toISOString(), weight: Math.round(i.kg * 10) / 10 }); return { out: `Peso registrado: ${i.kg} kg.`, changed: true }; }
     case 'log_activity': return AC.log(st, i);
     case 'delete_activity': return AC.remove(st, i.id);
+    case 'log_sleep': return SL.log(st, i);
+    case 'delete_sleep': return SL.remove(st, i.date);
     case 'log_challenge': return i.total != null ? CL.setTotal(st, i.challenge, i.total, i.date || undefined) : CL.add(st, i.challenge, i.add, i.date || undefined);
     case 'save_challenge': return CL.saveChallenge(st, i);
     case 'delete_challenge': return CL.remove(st, i.id);
@@ -401,6 +421,7 @@ Cómo hablas:
 - Breve: normalmente 2-4 frases. Más solo si te piden una explicación o un plan.
 - Responde a lo que te dicen de verdad, con criterio de entrenador. Si falta información para aconsejar bien, haz una pregunta concreta.
 - Usa sus datos y tu memoria cuando aporten, sin recitarlos. No inventes datos que no tengas: tienes acceso a toda la app, así que consúltalos antes de responder (get_workouts, get_app_data, get_technique_report). Nunca le digas que no puedes ver sus datos sin haberlos consultado.
+- Lo que te dicta por voz va marcado como dictado y llega sin puntuación fiable: las comas solo salen de sus pausas al hablar. Si una frase cambia de sentido según dónde vaya la pausa («no, me encuentro bien» o «no me encuentro bien»; «no, duele» o «no duele») y la conversación no lo deja claro, pregúntale cuál de las dos antes de actuar o de apuntar nada. En molestias y salud nunca des por buena la versión optimista.
 - Lo único que no puedes ver son las imágenes: ni las fotos de seguimiento ni los vídeos. De los vídeos sí tienes el informe completo.
 
 Sus rutinas las gestionas tú, enteras: calentamiento, bloque principal y estiramientos.
@@ -416,6 +437,11 @@ Otros deportes:
 - Si después te cuenta algo más de esa actividad, complétala con su id. El pádel nunca es competición: es partido amistoso o clase.
 - Cuenta de verdad para su evolución: valóralo como trabajo y resistencia, y úsalo al hablar de su fatiga, su recuperación, su constancia o un estancamiento. No le digas que está parado si ha hecho otro deporte.
 - No sustituye a la calistenia ni cambia su plan por sí solo. No toques la rutina por ello salvo que te lo pida; si ves un choque claro (mucha carga de piernas o cansancio acumulado), coméntaselo y propón el ajuste.
+
+Su sueño:
+- Cuando te cuente cómo ha dormido o te dé los datos de su reloj (horas, puntuación, REM, profundo, ligero, despertares), apúntalo con log_sleep. Al guardarlo, la app enseña la noche dibujada: no repitas las cifras ni le pidas las que falten; reacciona en una frase.
+- Úsalo como entrenador: varias noches cortas o con puntuación baja son fatiga real. Ese día prioriza técnica, tempo lento o menos volumen y díselo; no le eches la bronca por dormir mal. Si duerme bien, aprovéchalo para apretar.
+- Si te cuenta un sueño que recuerda, apúntalo con write_journal (kind dream) con sus palabras. Es una anécdota: coméntalo con gracia si quieres, sin interpretarlo como si fuera un diagnóstico.
 
 Retos diarios:
 - Son repeticiones que va sumando a ratos durante el día, aparte de sus sesiones. Cuando te cuente que ha hecho alguna, apúntala con log_challenge y dile cuánto le falta o felicítale si ha cumplido.
@@ -455,6 +481,9 @@ ${AC.promptText(st)}
 RETOS DIARIOS (con ids; historial por días con get_app_data, challenges):
 ${CL.promptText(st)}
 
+SUEÑO, ÚLTIMAS NOCHES (todas con get_app_data, sleep):
+${SL.promptText(st)}
+
 DIARIO, ÚLTIMAS NOTAS (con ids; todo con get_app_data, journal):
 ${J.promptText(st)}
 
@@ -477,7 +506,7 @@ export function toMessages(history) {
     if (!out.length && role === 'assistant') continue;
     const last = out[out.length - 1];
     // Si deshizo el cambio, el entrenador tiene que saberlo
-    const text = m.undone ? `${m.text}\n[Después, el usuario deshizo este cambio desde la app]` : m.text;
+    const text = m.undone ? `${m.text}\n[Después, el usuario deshizo este cambio desde la app]` : m.voice ? `${m.text}\n[Dictado por voz: sin puntuación fiable]` : m.text;
     if (last?.role === role) last.content += `\n${text}`;
     else out.push({ role, content: text });
   }
@@ -503,7 +532,7 @@ const STATUS = {
   set_routine: 'Montando tu rutina…', edit_session: 'Ajustando la sesión…', set_warmup_or_stretches: 'Cambiando esa parte de la sesión…', clear_routine: 'Recolocando tu plan…', set_rest_day: 'Recolocando tu plan…',
   set_training_days: 'Organizando tus días…', set_level: 'Ajustando tu nivel…', set_program: 'Actualizando tu programa…', set_goal: 'Cambiando tu objetivo…',
   remember: 'Apuntándomelo…', forget: 'Actualizando lo que sé de ti…', log_weight: 'Anotando tu peso…', log_activity: 'Apuntando tu actividad…', delete_activity: 'Corrigiendo tu actividad…',
-  log_challenge: 'Sumando a tu reto…', save_challenge: 'Preparando tu reto…', delete_challenge: 'Borrando el reto…',
+  log_challenge: 'Sumando a tu reto…', log_sleep: 'Apuntando tu noche…', delete_sleep: 'Corrigiendo tu noche…', save_challenge: 'Preparando tu reto…', delete_challenge: 'Borrando el reto…',
   write_journal: 'Escribiendo en tu diario…', edit_journal: 'Corrigiendo tu diario…', delete_journal: 'Corrigiendo tu diario…',
 };
 const MAX_TURNS = 10;
@@ -513,7 +542,7 @@ export async function reply(st, history, { onText, onStatus, onChange, screen } 
   if (!messages.length) throw new Error('Nada que responder');
   const system = [{ type: 'text', text: persona(st) }, { type: 'text', text: catalogPrompt(), cache_control: { type: 'ephemeral' } }, { type: 'text', text: situation(st, screen) }];
   let text = '';
-  const actions = [], learned = [], did = [], cards = [], acts = [];
+  const actions = [], learned = [], did = [], cards = [], acts = [], nights = [];
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     if (text && !/\s$/.test(text)) text += ' ';
     const stream = api.messages.stream({
@@ -529,7 +558,7 @@ export async function reply(st, history, { onText, onStatus, onChange, screen } 
     stream.on('streamEvent', ev => { if (ev.type === 'content_block_start' && ev.content_block.type === 'tool_use') onStatus?.(STATUS[ev.content_block.name] || 'Pensando…'); });
     stream.on('text', delta => { text += delta; onText?.(text); });
     const msg = await stream.finalMessage();
-    if (msg.stop_reason === 'refusal') return { text: text.trim() || 'Eso prefiero no responderlo. Hablemos de tu entreno.', actions, learned, did, cards, acts };
+    if (msg.stop_reason === 'refusal') return { text: text.trim() || 'Eso prefiero no responderlo. Hablemos de tu entreno.', actions, learned, did, cards, acts, nights };
     if (msg.stop_reason === 'pause_turn') { messages.push({ role: 'assistant', content: msg.content }); continue; }
     const uses = msg.content.filter(b => b.type === 'tool_use');
     // Una herramienta cortada por max_tokens no se ejecuta nunca
@@ -540,13 +569,13 @@ export async function reply(st, history, { onText, onStatus, onChange, screen } 
       const r = runTool(st, u.name, u.input);
       if (r.action) actions.push(r.action);
       if (r.learned) learned.push(r.learned);
-      if (r.act) { if (!acts.includes(r.act)) acts.push(r.act); } else if (r.card) cards.push(r.card); else if (r.did) did.push(r.did);
+      if (r.night && r.changed) { if (!nights.includes(r.night)) nights.push(r.night); } else if (r.act) { if (!acts.includes(r.act)) acts.push(r.act); } else if (r.card) cards.push(r.card); else if (r.did) did.push(r.did);
       if (r.changed) onChange?.();
       return { type: 'tool_result', tool_use_id: u.id, content: r.out, ...(r.error ? { is_error: true } : {}) };
     });
     messages.push({ role: 'user', content: results });
   }
-  return { text: text.trim(), actions, learned, did, cards, acts };
+  return { text: text.trim(), actions, learned, did, cards, acts, nights };
 }
 
 // Tras cada entreno, el coach reflexiona y guarda lo que aprende de ti (en segundo plano)

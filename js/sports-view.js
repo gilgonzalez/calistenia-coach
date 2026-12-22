@@ -51,7 +51,7 @@ const DRAW = { padel, football, spinning, hiit, other };
 export const card = (a, edit = '') => `<div class="sp-box">${DRAW[SP.kindOf(a.sport)](a)}${edit ? `<button class="sp-edit" ${edit} aria-label="Corregir ${esc(a.sport)}: ${esc(AC.text(a))}"></button>` : ''}</div>`;
 
 // La página va en renglones de 22 px: cada ficha ocupa un número entero de ellos
-export const align = root => root.querySelectorAll('.sp-box').forEach(b => { b.style.marginBottom = ''; const h = b.offsetHeight; if (h) b.style.marginBottom = `${22 + ((22 - (h % 22)) % 22)}px`; });
+export const align = root => root.querySelectorAll('.sp-box, .sl-box').forEach(b => { b.style.marginBottom = ''; const h = b.offsetHeight; if (h) b.style.marginBottom = `${22 + ((22 - (h % 22)) % 22)}px`; });
 
 // ---------- Preguntas bajo la ficha del chat ----------
 export function askBlock(a, all, err = '') {

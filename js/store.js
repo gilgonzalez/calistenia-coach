@@ -14,6 +14,7 @@ export const defaultState = () => ({
   tests: [],
   body: [],
   analyses: [],
+  sleep: [],      // noches: horas, puntuación y fases de su reloj (js/sleep.js)
   activities: [], // otros deportes contados en el chat (js/activities.js)
   challenges: defaultChallenges(), // retos diarios (js/challenges.js)
   photos: [],     // seguimiento visual: { id, date, mode, shots: [{ pose, key }], weight }; las imágenes en IndexedDB

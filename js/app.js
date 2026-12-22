@@ -28,6 +28,8 @@ import * as CL from './challenges.js';
 import * as TQ from './technique.js';
 import * as J from './journal.js';
 import * as JV from './journal-view.js';
+import * as SL from './sleep.js';
+import * as SLV from './sleep-view.js';
 import * as MD from './media.js';
 
 let S = load();
@@ -606,14 +608,15 @@ function addReps(id, n, { k, undo } = {}) {
 // ---------- Check-in ----------
 
 function vCheckin() {
-  const ck = ui.ck || (ui.ck = { energy: 3, sleep: 3, motivation: 3, soreness: { upper: 0, lower: 0, core: 0 }, pain: [], time: 40, weight: '' });
+  const night = SL.on(S, C.dayKey());
+  const ck = ui.ck || (ui.ck = { energy: 3, sleep: SL.rating(night) || 3, motivation: 3, soreness: { upper: 0, lower: 0, core: 0 }, pain: [], time: 40, weight: '' });
   const five = labels => labels.map((l, i) => [i + 1, l]);
   const soreOpts = [[0, 'Nada'], [1, 'Leves'], [2, 'Bastantes'], [3, 'Muchas']];
   return page(`
     <header class="top"><button class="back" data-a="go" data-r="home">‹</button><h2>¿Cómo llegas hoy?</h2></header>
     <p class="muted">Sé honesto. No uso esto para recortarte el entreno, sino para darte el que hoy te hace progresar.</p>
     <div class="q"><b>⚡ Energía</b>${seg('energy', ck.energy, five(['😵', '😩', '😐', '🙂', '🔥']))}</div>
-    <div class="q"><b>😴 Cómo has dormido</b>${seg('sleep', ck.sleep, five(['Fatal', 'Mal', 'Normal', 'Bien', 'Genial']))}</div>
+    <div class="q"><b>😴 Cómo has dormido</b>${night ? `<div class="sub">Según lo que apuntaste: ${esc(SL.text(night))}</div>` : ''}${seg('sleep', ck.sleep, five(['Fatal', 'Mal', 'Normal', 'Bien', 'Genial']))}</div>
     <div class="q"><b>🧠 Ganas de entrenar</b>${seg('motivation', ck.motivation, five(['Ninguna', 'Pocas', 'Normal', 'Bastantes', 'A tope']))}</div>
     <div class="q"><b>🦴 Agujetas</b>
       <div class="sub">Tren superior</div>${seg('soreness.upper', ck.soreness.upper, soreOpts)}
@@ -1808,6 +1811,40 @@ function actBlock(id, i) {
   return `${SV.card(a, `data-a="act-edit" data-id="${esc(id)}"`)}${last ? SV.askBlock(a, AC.all(S), ui.actErr?.id === id ? ui.actErr.text : '') : ''}
     <button class="btn ghost small" data-a="bz-go" data-r="journal/${C.dayKey(a.date)}">📔 Ver la página</button>`;
 }
+// La noche apuntada desde el chat
+function nightBlock(day) {
+  const n = SL.on(S, day);
+  if (!n) return '<div class="learned">Esa noche ya no está en tu diario.</div>';
+  return `${SLV.card(n, `data-a="sl-edit" data-day="${esc(day)}"`)}<button class="btn ghost small" data-a="bz-go" data-r="journal/${esc(day)}">📔 Ver la página</button>`;
+}
+function editSleep(day) {
+  const n = SL.on(S, day) || { day };
+  SLV.openEditor(n, {
+    save: v => {
+      const r = SL.log(S, { ...v, id: n.id }, { whole: true });
+      if (r.error) return r;
+      refreshUnder(); if (bz.open) renderBruno();
+      toast(r.changed ? '😴 Noche guardada en tu diario' : esc(r.out));
+      return r;
+    },
+    del: () => {
+      const before = RT.planSnapshot(S), r = SL.remove(S, n.id);
+      if (r.error) return;
+      refreshUnder(); if (bz.open) renderBruno();
+      ui.undo = { before, after: RT.planSnapshot(S), t: null };
+      toast(`<div class="grow">${esc(r.did)}</div><button class="btn ghost small" data-a="plan-undo">Deshacer</button>`);
+    },
+  });
+}
+// Noche contada sin IA («he dormido 7 horas, puntuación 80»)
+function logSleep(p, reply) {
+  const before = RT.planSnapshot(S), r = SL.log(S, p);
+  if (!r.changed) return { text: r.error ? r.out : 'Esa noche ya la tenía así.', mood: 'thinking' };
+  refreshUnder();
+  ui.undo = { before, after: RT.planSnapshot(S), t: reply.t };
+  const k = SL.rating(SL.on(S, r.night));
+  return { text: k >= 4 ? 'Apuntado. Buena noche: hoy se puede apretar.' : k && k <= 2 ? 'Apuntado. Noche floja: hoy priorizamos técnica y control.' : 'Apuntado en tu diario.', mood: k && k <= 2 ? 'worried' : 'happy', nights: [r.night] };
+}
 // Todo cambio en una ficha: si venía de un mensaje que se puede deshacer, se deshace junto con él
 function changeAct(fn) {
   const linked = !!ui.undo && ui.undo.after === RT.planSnapshot(S), r = fn();
@@ -1842,12 +1879,13 @@ function logSport(p, reply) {
 }
 
 function chatMsg(m, i) {
-  if (m.role === 'user') return `<div class="msg me"><div class="bubble-me">${esc(m.text)}</div></div>`;
+  if (m.role === 'user') return `<div class="msg me"><div class="bubble-me">${m.voice ? '<span class="dictated" title="Dictado por voz">🎙️</span> ' : ''}${esc(m.text)}</div></div>`;
   return `<div class="msg bruno"><div class="bubble" ${m.pending ? 'id="msg-pending"' : ''}>
     ${m.pending && !m.text ? '<span class="typing"><i></i><i></i><i></i></span>' : `<span class="msg-text">${esc(m.text)}</span>`}
     ${(m.cards || []).map(c => planCard(c, m.cards.length === 1)).join('')}
     ${m.undone || m.pending ? '' : (m.acts || []).map(id => actBlock(id, i)).join('')}
-    ${m.undone ? '<div class="learned">↩︎ Cambio deshecho</div>' : (m.cards?.length || m.did?.length || m.acts?.length) && !m.pending ? `<div class="row plan-act">${m.cards?.some(c => c.today) && i === S.chat.length - 1 ? '<button class="btn primary small" data-a="plan-go">💪 ¡Vamos!</button>' : ''}${canUndo(m) ? '<button class="btn ghost small" data-a="plan-undo">↩︎ Deshacer</button>' : ''}</div>` : ''}
+    ${m.undone || m.pending ? '' : (m.nights || []).map(nightBlock).join('')}
+    ${m.undone ? '<div class="learned">↩︎ Cambio deshecho</div>' : (m.cards?.length || m.did?.length || m.acts?.length || m.nights?.length) && !m.pending ? `<div class="row plan-act">${m.cards?.some(c => c.today) && i === S.chat.length - 1 ? '<button class="btn primary small" data-a="plan-go">💪 ¡Vamos!</button>' : ''}${canUndo(m) ? '<button class="btn ghost small" data-a="plan-undo">↩︎ Deshacer</button>' : ''}</div>` : ''}
     ${m.did?.length && !m.undone ? `<div class="learned did">✅ ${m.did.map(esc).join('<br>✅ ')}</div>` : ''}
     ${m.learned?.length ? `<div class="learned">🧠 Me lo apunto: ${esc(m.learned.join('; '))}</div>` : ''}
     ${m.err ? `<div class="small muted">Detalle: ${esc(m.err)}</div>` : ''}
@@ -1925,8 +1963,8 @@ function updateFab() {
   fab.classList.toggle('pending', !!pending);
 }
 
-async function brunoReply(compute, userText) {
-  if (userText) bzPush({ role: 'user', text: userText });
+async function brunoReply(compute, userText, voice = false) {
+  if (userText) bzPush({ role: 'user', text: userText, ...(voice ? { voice: true } : {}) });
   ui.chatBusy = true;
   const reply = { role: 'bruno', text: '', mood: 'thinking', pending: true, t: Date.now() };
   S.chat.push(reply);
@@ -1974,14 +2012,15 @@ function noteFromChat(text, kind, reply) {
   return { did: [r.did], actions: [J.pageButton(r.day)] };
 }
 
-function sendChat(text) {
+function sendChat(text, { voice = false } = {}) {
   text = text.trim();
   if (!text || ui.chatBusy) return;
+  const talk = (fn, said) => brunoReply(fn, said, voice);
   // «10 flexiones para el reto»: se apunta al instante, con o sin Claude. En pleno entreno hay que nombrar el reto
   const reps = CL.parseAdd(S, text, !!S.active?.started);
-  if (reps) { brunoReply(reply => logReps(reps, reply), text); return; }
+  if (reps) { talk(reply => logReps(reps, reply), text); return; }
   if (BR.enabled(S)) {
-    brunoReply(async reply => {
+    talk(async reply => {
       const hist = S.chat.filter(m => !m.pending).slice(-24);
       let said = '';
       const paint = status => {
@@ -1996,7 +2035,7 @@ function sendChat(text) {
         const r = await BR.reply(S, hist, { onText: t => { said = t; paint(); }, onStatus: paint, onChange: () => { touched = true; refreshUnder(); }, screen: screenText() });
         const after = RT.planSnapshot(S);
         if (touched && after !== before) { ui.undo = { before, after, t: reply.t }; navigator.vibrate?.(30); }
-        return { cards: r.cards, acts: r.acts, text: r.text || (r.did.length || r.cards.length || r.acts?.length ? 'Hecho.' : 'Te escucho. Cuéntame un poco más.'), mood: CH.moodOf(r.text), actions: r.actions, learned: r.learned, did: r.did };
+        return { cards: r.cards, acts: r.acts, nights: r.nights, text: r.text || (r.did.length || r.cards.length || r.acts?.length || r.nights?.length ? 'Hecho.' : 'Te escucho. Cuéntame un poco más.'), mood: CH.moodOf(r.text), actions: r.actions, learned: r.learned, did: r.did };
       } catch (e) {
         console.error(e);
         const d = BR.describeError(e);
@@ -2005,6 +2044,8 @@ function sendChat(text) {
         if (saved) return { ...saved, text: 'Sin conexión, pero apuntado queda.', mood: 'happy' };
         const sport = d.kind === 'net' && SPT.parse(text);
         if (sport?.minutes) return logSport(sport, reply);
+        const night = d.kind === 'net' && SL.parse(text);
+        if (night) return logSleep(night, reply);
         const rule = d.kind === 'net' ? CH.ruleReply(S, text) : null;
         if (rule) return { ...rule, err: 'Sin conexión con Claude: te respondo de memoria.' };
         return { text: d.text, mood: 'worried', err: String(e?.message || e).slice(0, 160) };
@@ -2014,16 +2055,18 @@ function sendChat(text) {
   }
   const asked = J.parseNote(text);
   if (asked) {
-    brunoReply(async reply => { await wait(400); return { text: 'Apuntado en tu diario.', mood: 'happy', ...noteFromChat(asked, 'anecdote', reply) }; }, text);
+    talk(async reply => { await wait(400); return { text: 'Apuntado en tu diario.', mood: 'happy', ...noteFromChat(asked, 'anecdote', reply) }; }, text);
     return;
   }
+  const night = SL.parse(text);
+  if (night) { talk(async reply => { await wait(400); return logSleep(night, reply); }, text); return; }
   const sport = SPT.parse(text);
   if (sport) {
-    brunoReply(async reply => { await wait(400); return sport.minutes ? logSport(sport, reply) : { text: `¿Cuánto duró? Dímelo todo junto, por ejemplo: «${sport.sport.toLowerCase()} 60 minutos».`, mood: 'happy' }; }, text);
+    talk(async reply => { await wait(400); return sport.minutes ? logSport(sport, reply) : { text: `¿Cuánto duró? Dímelo todo junto, por ejemplo: «${sport.sport.toLowerCase()} 60 minutos».`, mood: 'happy' }; }, text);
     return;
   }
   const learned = M.learnFromMessage(S, text), kind = J.dayKind(text);
-  brunoReply(async reply => {
+  talk(async reply => {
     const extra = kind && noteFromChat(text, kind, reply);
     const r = await answer();
     // Sin IA no sabe contestar, pero ya lo ha apuntado: que diga eso
@@ -2131,11 +2174,13 @@ function toggleMic() {
   const rec = new SR();
   rec.lang = 'es-ES';
   rec.interimResults = true;
+  const marks = SP.pauses(); // las pausas al hablar se convierten en comas
   rec.onresult = e => {
     const txt = [...e.results].map(r => r[0].transcript).join('');
+    marks.feed(txt, performance.now());
     const inp = document.getElementById('chat-in');
-    if (inp) inp.value = txt;
-    if (e.results[e.results.length - 1].isFinal) { rec.stop(); if (inp) inp.value = ''; sendChat(txt); }
+    if (inp) inp.value = marks.text(txt);
+    if (e.results[e.results.length - 1].isFinal) { rec.stop(); if (inp) inp.value = ''; sendChat(marks.text(txt), { voice: true }); }
   };
   rec.onend = rec.onerror = () => { ui.rec = null; renderBruno(); };
   ui.rec = rec;
@@ -2641,7 +2686,7 @@ function render() {
   if (name === 'analyze') setupOverlay();
   if (name === 'photo-wizard' && ui.ph?.step === 'shot' && !ui.ph.camErr) attachCamera(); else stopCamera();
   const jn = document.getElementById('jn');
-  if (jn) JV.mount(jn, arg, { state: () => S, persist, toast, editSport: editAct, mascot: size => mascot('happy', { size, coach: CO.coachId(S), name: CO.coachName(S) }) });
+  if (jn) JV.mount(jn, arg, { state: () => S, persist, toast, editSport: editAct, editSleep, mascot: size => mascot('happy', { size, coach: CO.coachId(S), name: CO.coachName(S) }) });
   PDB.hydrate($app);
   updateFab();
   const use = document.getElementById('jn-usage');
@@ -2899,6 +2944,7 @@ const actions = {
   'medals-of': el => { history.replaceState(null, '', `#/medals${el.dataset.v ? `/${el.dataset.v}` : ''}`); rerender(); },
   'app-update': () => { JV.leave(); persist(); location.reload(); },
   'act-edit': el => editAct(el.dataset.id),
+  'sl-edit': el => editSleep(el.dataset.day),
   'sp-ans': el => answerAct(el.dataset.id, el.dataset.q, el.dataset.v),
   'sp-skip': el => answerAct(el.dataset.id, el.dataset.q, null, { all: !!el.dataset.all }),
   'act-del': el => changePlan(() => AC.remove(S, el.dataset.id)),

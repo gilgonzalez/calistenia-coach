@@ -8,6 +8,8 @@ import { TIER_LABEL } from './data.js';
 import * as AC from './activities.js';
 import * as SP from './sports.js';
 import { card as sportCard, align } from './sports-view.js';
+import { card as nightCard } from './sleep-view.js';
+import * as SL from './sleep.js';
 import { dayKey, daysBetween } from './coach.js';
 import { EXINFO } from './exinfo.js';
 import { figureSVG, animateFigures } from './figure.js';
@@ -81,16 +83,17 @@ const momentCard = m => (m.kind === 'level'
 // ---------- Página de un día ----------
 function editor() {
   const e = v.edit;
-  return `<form class="jn-edit"><textarea data-j-text rows="3" maxlength="${J.MAX_TEXT}" aria-label="Texto de la nota" placeholder="¿Qué quieres recordar?">${esc(e.text)}</textarea>
+  const dream = e.kind === 'dream';
+  return `<form class="jn-edit ${dream ? 'dream' : ''}"><textarea data-j-text rows="3" maxlength="${J.MAX_TEXT}" aria-label="${dream ? 'Lo que soñaste' : 'Texto de la nota'}" placeholder="${dream ? '¿Qué soñaste?' : '¿Qué quieres recordar?'}">${esc(e.text)}</textarea>
     <div class="jn-acts"><button type="submit" class="on">Guardar</button><button type="button" data-j="edit-cancel">Cancelar</button>${e.id ? `<button type="button" class="del" data-j="note-del">${e.sure ? '¿Seguro?' : 'Borrar'}</button>` : ''}</div></form>`;
 }
-function actions(live) {
+function actions(live, night) {
   if (!live) return '<div class="jn-gap"></div>';
   if (v.edit && !v.edit.id) return editor();
-  return `<div class="jn-acts"><button type="button" data-j="write">Escribir</button><label class="${v.saving ? 'wait' : ''}">${v.saving ? 'Guardando…' : 'Foto o vídeo'}<input type="file" accept="image/*,video/*" multiple data-j-file ${v.saving ? 'disabled' : ''}></label></div>`;
+  return `<div class="jn-acts"><button type="button" data-j="write">Escribir</button>${night ? '' : '<button type="button" data-j="night">Cómo dormí</button>'}<button type="button" data-j="dream">Un sueño</button><label class="${v.saving ? 'wait' : ''}">${v.saving ? 'Guardando…' : 'Foto o vídeo'}<input type="file" accept="image/*,video/*" multiple data-j-file ${v.saving ? 'disabled' : ''}></label></div>`;
 }
 const noteBlock = (n, live) => (live && v.edit?.id === n.id ? editor()
-  : `<div class="jn-note"><button data-j="edit" data-id="${esc(n.id)}" title="Editar esta nota">${esc(n.text)}</button></div>${n.reply ? coachSays(n.reply) : ''}`);
+  : `<div class="jn-note ${n.kind === 'dream' ? 'dream' : ''}">${n.kind === 'dream' ? '<small>☾ Soñé</small>' : ''}<button data-j="edit" data-id="${esc(n.id)}" title="Editar esta nota">${esc(n.text)}</button></div>${n.reply ? coachSays(n.reply) : ''}`);
 
 function sessionBlock(s) {
   const title = `<span class="hl">${esc(s.title)}${s.duration ? `, ${s.duration} min` : ''}</span>`;
@@ -105,14 +108,15 @@ function dayPage(k, live = true) {
   const p = J.pageOf(d.st, k, d.hl), today = k === dayKey();
   const special = Object.fromEntries(p.moments.filter(m => m.ref).map(m => [m.ref, m]));
   const said = kind => p.notes.some(n => n.kind === kind);
-  const felt = p.checkin && [p.checkin.badSleep && !said('sleep') && 'había dormido mal', p.checkin.pain.length && !said('pain') && `tenía molestias (${p.checkin.pain.join(', ').toLowerCase()})`].filter(Boolean).join(' y ');
+  const felt = p.checkin && [p.checkin.badSleep && !said('sleep') && !p.sleep && 'había dormido mal', p.checkin.pain.length && !said('pain') && `tenía molestias (${p.checkin.pain.join(', ').toLowerCase()})`].filter(Boolean).join(' y ');
   const old = today && !p.notes.length ? J.echo(d.st) : null;
   const top = p.empty || (today && !p.notes.length); // sin nada escrito, lo primero es invitar a escribir
   const writing = live && v.edit && !v.edit.id;
   return `<h2>${cap(fmt(k, { weekday: 'long' }))} ${at(k).getDate()}</h2><p class="jn-date">de ${monthName(k)} de ${k.slice(0, 4)}${today ? ', hoy' : ''}</p>
-    ${top ? `${writing ? '' : `<p class="jn-dim">${today ? 'Hoy todavía no has escrito nada.' : 'Esta página está en blanco.'}</p>`}${actions(live)}` : ''}
+    ${top ? `${writing ? '' : `<p class="jn-dim">${today ? 'Hoy todavía no has escrito nada.' : 'Esta página está en blanco.'}</p>`}${actions(live, p.sleep)}` : ''}
     ${old ? `<p>${old.months === 12 ? 'Hace un año' : old.months === 1 ? 'Hace un mes' : `Hace ${old.months} meses`} escribiste: «${esc(cut(old.text, 180))}»</p>` : ''}
     ${p.moments.filter(m => !m.ref).map(momentCard).join('')}
+    ${p.sleep ? nightCard(p.sleep, `data-j="night" data-day="${k}"`) : ''}
     ${mediaBlock(p.media)}
     ${p.notes.map(n => noteBlock(n, live)).join('')}
     ${felt ? `<p>Antes de entrenar, ${esc(felt)}.</p>` : ''}
@@ -122,7 +126,7 @@ function dayPage(k, live = true) {
     ${p.challenges.map(c => challengeBlock(c, special[c.id])).join('')}
     ${p.medals.length ? `<ul class="jn-medals ${p.medals.length > 3 ? 'many' : ''}">${p.medals.map(medalCard).join('')}</ul>` : ''}
     ${p.weight != null ? `<p>Peso: ${String(p.weight).replace('.', ',')} kg</p>` : ''}
-    ${top ? '' : actions(live)}`;
+    ${top ? '' : actions(live, p.sleep)}`;
 }
 
 // ---------- Mes ----------
@@ -145,6 +149,13 @@ function sportsOf(ym) {
   return l.length ? `<h3>Tus deportes</h3><ul class="jn-sports">${SP.totals(l).map(x => `<li><i>${AC.icon(x.sport)}</i><b>${esc(x.sport)}</b><b>${esc(x.count)}</b><span>${esc(x.text)}</span></li>`).join('')}</ul>
     ${best.length ? `<h3>Clases que repetir</h3>${best.map(a => sportCard(a, `data-j="go" data-day="${dayKey(a.date)}"`).replace('Corregir', 'Abrir el día de')).join('')}` : ''}` : '';
 }
+function sleepOf(ym) {
+  const m = SL.month(d.st, ym);
+  if (!m) return '';
+  const avg = [m.minutes && `${SL.hm(m.minutes)} de media`, m.score != null && `${m.score} puntos de media`].filter(Boolean).join(', ');
+  const best = m.nights > 1 ? `<ul class="jn-list"><li><button data-j="go" data-day="${m.best.day}"><i>☾</i><span><b>Tu mejor noche, el día ${at(m.best.day).getDate()}</b><br>${esc(SL.text(m.best))}</span></button></li></ul>` : '';
+  return `<h3>Tu sueño</h3><p>${m.nights} ${m.nights === 1 ? 'noche apuntada' : 'noches apuntadas'}${avg ? `: ${avg}` : ''}.</p>${best}`;
+}
 function monthPage(ym) {
   const [y, m] = ym.split('-').map(Number), gap = (new Date(y, m - 1, 1).getDay() + 6) % 7, now = dayKey().slice(0, 7);
   const keys = [...Array(new Date(y, m, 0).getDate())].map((_, i) => `${ym}-${String(i + 1).padStart(2, '0')}`);
@@ -156,6 +167,7 @@ function monthPage(ym) {
     <div class="jn-cal">${WD.map((x, i) => `<span aria-label="${WD_LONG[i]}">${x}</span>`).join('')}${'<span></span>'.repeat(gap)}${keys.map((k, i) => monthCell(k, i, thumbs[k])).join('')}</div>
     <div class="jn-key"><span><i class="s"></i>Sesión</span><span><i class="r"></i>Reto cumplido</span><span><i class="p"></i>Foto o vídeo</span><span><i class="n"></i>Nota</span></div>
     ${sportsOf(ym)}
+    ${sleepOf(ym)}
     ${moments.length ? `<h3>Momentos del mes</h3><ul class="jn-list">${moments.map(x => `<li><button data-j="go" data-day="${x.day}"><i>${x.icon}</i><span><b>Día ${at(x.day).getDate()}: ${esc(x.title)}</b><br>${esc(x.text)}</span></button></li>`).join('')}</ul>` : ''}`;
 }
 
@@ -280,7 +292,7 @@ function commitDraft() {
   v.edit = null;
   if (!e || !e.text.trim() || e.text === e.was) return;
   const st = ctx.state();
-  const r = e.id ? J.editNote(st, e.id, { text: e.text }) : J.addNote(st, { text: e.text, day: e.day, kind: 'anecdote' });
+  const r = e.id ? J.editNote(st, e.id, { text: e.text }) : J.addNote(st, { text: e.text, day: e.day, kind: e.kind || 'anecdote' });
   if (r.error) { ctx.toast(esc(r.out)); return; }
   ctx.persist(); compute();
 }
@@ -332,11 +344,13 @@ const DO = {
   go: el => openDay(el.dataset.day),
   near: el => turnTo(near(+el.dataset.n)),
   write: () => { v.edit = { id: null, day: v.day, text: '', was: '' }; draw({ keep: true }); write(); },
+  dream: () => { v.edit = { id: null, day: v.day, text: '', was: '', kind: 'dream' }; draw({ keep: true }); write(); },
+  night: () => { commitDraft(); ctx.editSleep(v.day); },
   edit: el => {
     commitDraft();
     const n = d.st.journal?.notes.find(x => x.id === el.dataset.id);
     if (!n) return;
-    v.edit = { id: n.id, day: n.day, text: n.text, was: n.text };
+    v.edit = { id: n.id, day: n.day, text: n.text, was: n.text, kind: n.kind };
     draw({ keep: true }); write();
   },
   'edit-cancel': () => { v.edit = null; draw({ keep: true }); },
